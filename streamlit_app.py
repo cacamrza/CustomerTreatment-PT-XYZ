@@ -1,6 +1,6 @@
 import io
 import re
-from datetime import datetime
+from datetime import datetime, date
 import numpy as np
 import pandas as pd
 import openpyxl
@@ -195,8 +195,8 @@ st.markdown(
         color: #FFFFFF !important;
     }
 
-    /* Input teks & selectbox */
-    input, select, textarea, [data-baseweb="select"] > div {
+    /* Input teks, date_input & selectbox */
+    input, select, textarea, [data-baseweb="select"] > div, [data-baseweb="input"] > div {
         color: #000000 !important;
         background-color: #FFFFFF !important;
     }
@@ -350,7 +350,7 @@ def ekstrak_baris_mentah(sheet_rows, tahun_default=None):
     return extracted
 
 @st.cache_data(show_spinner=False)
-def proses_data_mentah_ke_rfm_v5(file_bytes_list):
+def bersihkan_data_mentah_v6(file_bytes_list):
     all_records = []
     total_sheets = 0
 
@@ -464,10 +464,15 @@ def proses_data_mentah_ke_rfm_v5(file_bytes_list):
         "Shipper Unik": [u1, u2, u3, u4, u5, u6],
     })
 
-    # Pembentukan Model Variabel RFM
-    tgl_acuan = df_clean["Tgl_Clean"].max()
+    return df_clean, tabel_prep, total_sheets
+
+@st.cache_data(show_spinner=False)
+def hitung_rfm_dan_clustering_v6(df_clean, tgl_acuan_date, total_sheets):
+    tgl_acuan_ts = pd.Timestamp(tgl_acuan_date)
+
     df_rfm = df_clean.groupby("Shipper_Clean", as_index=False).agg(
-        Recency=("Tgl_Clean", lambda x: int((tgl_acuan - x.max()).days)),
+        Tgl_Terakhir=("Tgl_Clean", "max"),
+        Recency=("Tgl_Clean", lambda x: max(0, int((tgl_acuan_ts - x.max()).days))),
         Frequency=("No_Faktur_Str", "count"),
         Monetary=("Total_Clean", "sum"),
     )
@@ -504,10 +509,10 @@ def proses_data_mentah_ke_rfm_v5(file_bytes_list):
         "total_shipper": int(len(df_rfm)),
         "total_monetary": float(df_clean["Total_Clean"].sum()),
         "jumlah_segmen": int(k_opt),
-        "tgl_acuan": tgl_acuan.strftime("%d-%m-%Y"),
+        "tgl_acuan": tgl_acuan_ts.strftime("%d-%m-%Y"),
         "silhouette": sil_score,
     }
-    return df_rfm, tabel_prep, meta
+    return df_rfm, meta
 
 def format_rupiah_singkat(nilai):
     if nilai >= 1e9:
@@ -576,24 +581,42 @@ if not uploaded_files:
     st.stop()
 
 try:
-    with st.spinner("Sedang membersihkan data mentah, membentuk model RFM, dan mengelompokkan pelanggan..."):
+    with st.spinner("Sedang membersihkan data mentah dan membaca transaksi..."):
         file_payload = [(f.name, f.getvalue()) for f in uploaded_files]
-        df_rfm, tabel_prep, meta = proses_data_mentah_ke_rfm_v5(file_payload)
+        df_clean, tabel_prep, total_sheets = bersihkan_data_mentah_v6(file_payload)
         nama_dataset = ", ".join([f.name for f in uploaded_files])
-    st.markdown(
-        f"<div style='background-color:#ECFDF5; border:1px solid #6EE7B7; border-radius:8px; padding:10px 14px; color:#000000; margin-top:8px;'>"
-        f"<b>Berhasil diproses:</b> {meta['total_sheets']} sheet menjadi <b>{meta['total_transaksi_valid']:,}</b> transaksi valid dari <b>{meta['total_shipper']}</b> shipper unik."
-        f"</div>".replace(",", "."),
-        unsafe_allow_html=True,
-    )
 except Exception as e:
     st.error(f"Gagal memproses file mentah: {e}")
     st.stop()
 
 st.markdown(
-    f"<p style='color:#000000; font-size:0.92rem; margin-top:8px;'><b>Dataset:</b> {nama_dataset} &nbsp;|&nbsp; <b>Tanggal acuan RFM:</b> {meta['tgl_acuan']} &nbsp;|&nbsp; <b>Silhouette Score:</b> {meta['silhouette']:.4f}</p>",
+    f"<div style='background-color:#ECFDF5; border:1px solid #6EE7B7; border-radius:8px; padding:10px 14px; color:#000000; margin-top:8px;'>"
+    f"<b>Berhasil diproses:</b> {total_sheets} sheet menjadi <b>{len(df_clean):,}</b> transaksi valid dari <b>{df_clean['Shipper_Clean'].nunique()}</b> shipper unik."
+    f"</div>".replace(",", "."),
     unsafe_allow_html=True,
 )
+
+# Pengaturan Tanggal Acuan RFM yang fleksibel & bisa diedit pengguna
+col_tgl1, col_tgl2 = st.columns([1, 2])
+with col_tgl1:
+    default_tgl_acuan = df_clean["Tgl_Clean"].max().date()
+    tgl_acuan_input = st.date_input(
+        "Tanggal Acuan Perhitungan RFM (dapat diedit):",
+        value=default_tgl_acuan,
+        format="DD/MM/YYYY",
+        help="Ubah tanggal acuan ini untuk menghitung ulang nilai Recency (selisih hari dari transaksi terakhir ke tanggal acuan) dan pembaruan K-Means secara otomatis.",
+    )
+
+df_rfm, meta = hitung_rfm_dan_clustering_v6(df_clean, tgl_acuan_input, total_sheets)
+
+with col_tgl2:
+    st.markdown(
+        f"<div style='padding-top:30px; color:#000000; font-size:0.93rem;'>"
+        f"<b>Dataset:</b> {nama_dataset}<br>"
+        f"<b>Tanggal acuan RFM aktif:</b> {meta['tgl_acuan']} &nbsp;|&nbsp; <b>Silhouette Score:</b> {meta['silhouette']:.4f}"
+        f"</div>",
+        unsafe_allow_html=True,
+    )
 
 with st.expander("Lihat Rekapitulasi Data Preprocessing (Data Mentah -> Siap RFM)", expanded=False):
     render_tabel_putih(tabel_prep)
@@ -802,10 +825,12 @@ elif menu == "Segmentasi Pelanggan":
         df_tampil = df_tampil[df_tampil["Shipper_Clean"].str.contains(cari_nama.strip().upper(), na=False)]
 
     df_tampil_fmt = df_tampil.copy()
+    df_tampil_fmt["Tgl_Terakhir"] = df_tampil_fmt["Tgl_Terakhir"].dt.strftime("%d-%m-%Y")
     df_tampil_fmt[["R_norm", "F_norm", "M_norm"]] = df_tampil_fmt[["R_norm", "F_norm", "M_norm"]].round(4)
 
     kolom_tabel = [
         "Shipper_Clean",
+        "Tgl_Terakhir",
         "Recency",
         "Frequency",
         "Monetary",
@@ -818,10 +843,12 @@ elif menu == "Segmentasi Pelanggan":
     render_tabel_putih(df_tampil_fmt[kolom_tabel])
 
     buffer_excel = io.BytesIO()
+    df_export = df_rfm.copy()
+    df_export["Tgl_Terakhir"] = df_export["Tgl_Terakhir"].dt.strftime("%d-%m-%Y")
     with pd.ExcelWriter(buffer_excel, engine="openpyxl") as writer:
         tabel_prep.to_excel(writer, sheet_name="1_Data_Preprocessing", index=False)
         profil_cluster.to_excel(writer, sheet_name="2_Profil_Cluster", index=False)
-        df_rfm[kolom_tabel].to_excel(writer, sheet_name="3_Hasil_Segmentasi_RFM", index=False)
+        df_export[kolom_tabel].to_excel(writer, sheet_name="3_Hasil_Segmentasi_RFM", index=False)
 
     st.download_button(
         label="Download Hasil Lengkap Preprocessing & Segmentasi (.xlsx)",
