@@ -418,7 +418,7 @@ st.markdown(
 )
 
 # ==============================================================================
-# FUNGSI PREPROCESSING DATA MENTAH -> RFM -> K-MEANS (k = 3)
+# FUNGSI PREPROCESSING DATA MENTAH -> RFM -> K-MEANS DINAMIS
 # ==============================================================================
 BULAN_ID = {
     "jan": "01", "januari": "01",
@@ -679,7 +679,7 @@ def bersihkan_data_mentah_v7(file_bytes_list):
     return df_clean, tabel_prep, total_sheets
 
 @st.cache_data(show_spinner=False)
-def hitung_rfm_dan_clustering_v7(df_clean, tgl_acuan_date, total_sheets):
+def hitung_rfm_dan_clustering_v8(df_clean, tgl_acuan_date, total_sheets, mode_k="Otomatis (Silhouette Terbaik)", k_manual=3):
     tgl_acuan_ts = pd.Timestamp(tgl_acuan_date)
 
     df_rfm = df_clean.groupby("Shipper_Clean", as_index=False).agg(
@@ -696,20 +696,57 @@ def hitung_rfm_dan_clustering_v7(df_clean, tgl_acuan_date, total_sheets):
     df_rfm["F_norm"] = rfm_scaled[:, 1]
     df_rfm["M_norm"] = rfm_scaled[:, 2]
 
-    # K-Means Clustering (k = 3)
-    k_opt = min(3, len(df_rfm))
-    km = KMeans(n_clusters=k_opt, init="k-means++", n_init=20, max_iter=300, random_state=42)
-    df_rfm["Cluster_Raw"] = km.fit_predict(rfm_scaled)
-    sil_score = float(silhouette_score(rfm_scaled, df_rfm["Cluster_Raw"])) if len(df_rfm) > k_opt else 0.0
+    n_samples = len(df_rfm)
+    if n_samples <= 2:
+        k_opt = max(1, n_samples)
+        km = KMeans(n_clusters=k_opt, init="k-means++", n_init=20, max_iter=300, random_state=42)
+        df_rfm["Cluster_Raw"] = km.fit_predict(rfm_scaled)
+        sil_score = 0.0
+    elif mode_k == "Otomatis (Silhouette Terbaik)":
+        max_k = min(6, n_samples - 1)
+        best_k = 2
+        best_sil = -1.0
+        best_labels = None
+        for k_try in range(2, max_k + 1):
+            km_try = KMeans(n_clusters=k_try, init="k-means++", n_init=20, max_iter=300, random_state=42)
+            labels_try = km_try.fit_predict(rfm_scaled)
+            if len(set(labels_try)) > 1:
+                sil_try = float(silhouette_score(rfm_scaled, labels_try))
+                if sil_try > best_sil:
+                    best_sil = sil_try
+                    best_k = k_try
+                    best_labels = labels_try
+        k_opt = best_k
+        sil_score = max(0.0, best_sil)
+        df_rfm["Cluster_Raw"] = best_labels if best_labels is not None else 0
+    else:
+        k_opt = min(int(k_manual), n_samples)
+        km = KMeans(n_clusters=k_opt, init="k-means++", n_init=20, max_iter=300, random_state=42)
+        df_rfm["Cluster_Raw"] = km.fit_predict(rfm_scaled)
+        sil_score = float(silhouette_score(rfm_scaled, df_rfm["Cluster_Raw"])) if n_samples > k_opt and len(set(df_rfm["Cluster_Raw"])) > 1 else 0.0
 
     # Urutkan klaster otomatis berdasarkan rata-rata Recency terkecil -> terbesar
     order_k = df_rfm.groupby("Cluster_Raw")["Recency"].mean().sort_values(ascending=True).index.tolist()
     kode_map = {order_k[i]: f"Cluster {i+1}" for i in range(len(order_k))}
-    nama_map = {
-        "Cluster 1": "Pelanggan Utama",
-        "Cluster 2": "Pelanggan Aktif Reguler",
-        "Cluster 3": "Pelanggan Pasif / Berisiko",
-    }
+
+    def label_segmen(idx, total_k):
+        if total_k == 2:
+            return ["Pelanggan Aktif / Utama", "Pelanggan Pasif / Berisiko"][idx]
+        elif total_k == 3:
+            return ["Pelanggan Utama", "Pelanggan Aktif Reguler", "Pelanggan Pasif / Berisiko"][idx]
+        elif total_k == 4:
+            return ["Pelanggan Utama", "Pelanggan Loyal Reguler", "Pelanggan Potensial / Berkembang", "Pelanggan Pasif / Berisiko"][idx]
+        else:
+            if idx == 0:
+                return "Pelanggan Utama"
+            elif idx == total_k - 1:
+                return "Pelanggan Pasif / Berisiko"
+            elif idx == 1:
+                return "Pelanggan Loyal Reguler"
+            else:
+                return f"Pelanggan Reguler Tingkat {idx}"
+
+    nama_map = {f"Cluster {i+1}": label_segmen(i, len(order_k)) for i in range(len(order_k))}
 
     df_rfm["Cluster"] = df_rfm["Cluster_Raw"].map(kode_map)
     df_rfm["Kategori_Segmen"] = df_rfm["Cluster"].map(nama_map).fillna("Segmen Pelanggan")
@@ -723,6 +760,7 @@ def hitung_rfm_dan_clustering_v7(df_clean, tgl_acuan_date, total_sheets):
         "jumlah_segmen": int(k_opt),
         "tgl_acuan": tgl_acuan_ts.strftime("%d-%m-%Y"),
         "silhouette": sil_score,
+        "mode_k": mode_k,
     }
     return df_rfm, meta
 
@@ -784,10 +822,6 @@ st.markdown(
             <h1 class="exec-title">Customer Segmentation & Treatment Intelligence</h1>
             <p class="exec-subtitle">Sistem Otomatisasi Preprocessing Data Transaksi, Pemodelan RFM, dan Segmentasi K-Means PT. XYZ</p>
         </div>
-        <div style="text-align:right;">
-            <div style="font-size:0.78rem; font-weight:700; color:#475569 !important; text-transform:uppercase; letter-spacing:0.6px;">Metode Analisis</div>
-            <div style="font-size:0.95rem; font-weight:700; color:#0F1E36 !important;">RFM Model • Min-Max • K-Means (k=3)</div>
-        </div>
     </div>
     """,
     unsafe_allow_html=True,
@@ -831,17 +865,28 @@ except Exception as e:
 
 # Panel Kontrol Parameter RFM & Status Data
 st.markdown('<div class="control-panel">', unsafe_allow_html=True)
-col_tgl1, col_tgl2 = st.columns([1.1, 2.4])
+col_tgl1, col_k, col_tgl2 = st.columns([1.05, 1.15, 2.1])
 with col_tgl1:
     default_tgl_acuan = df_clean["Tgl_Clean"].max().date()
     tgl_acuan_input = st.date_input(
-        "Tanggal Acuan Perhitungan RFM (Fleksibel):",
+        "Tanggal Acuan RFM:",
         value=default_tgl_acuan,
         format="DD/MM/YYYY",
-        help="Ubah tanggal acuan ini untuk menghitung ulang nilai Recency (selisih hari transaksi terakhir terhadap tanggal acuan) secara real-time.",
+        help="Ubah tanggal acuan ini untuk menghitung ulang nilai Recency secara real-time.",
     )
 
-df_rfm, meta = hitung_rfm_dan_clustering_v7(df_clean, tgl_acuan_input, total_sheets)
+with col_k:
+    mode_k = st.selectbox(
+        "Penentuan Jumlah Cluster:",
+        ["Otomatis (Silhouette Terbaik)", "Atur Jumlah Cluster Manual"],
+        help="Secara default sistem mencari jumlah cluster terbaik berdasarkan nilai Silhouette Score tertinggi (2–6 cluster), atau Anda dapat mengaturnya secara manual.",
+    )
+    k_manual = 3
+    if mode_k == "Atur Jumlah Cluster Manual":
+        max_slider = max(2, min(8, int(df_clean["Shipper_Clean"].nunique())))
+        k_manual = st.number_input("Jumlah Cluster (k):", min_value=2, max_value=max_slider, value=min(3, max_slider), step=1)
+
+df_rfm, meta = hitung_rfm_dan_clustering_v8(df_clean, tgl_acuan_input, total_sheets, mode_k=mode_k, k_manual=k_manual)
 
 with col_tgl2:
     st.markdown(
@@ -852,6 +897,7 @@ with col_tgl2:
             <span class="meta-pill">🧾 {meta['total_transaksi_valid']:,} Transaksi Valid</span>
             <span class="meta-pill">🏢 {meta['total_shipper']} Shipper Unik</span>
             <span class="meta-pill">📅 Acuan RFM: {meta['tgl_acuan']}</span>
+            <span class="meta-pill">🎯 {meta['jumlah_segmen']} Cluster Terbentuk</span>
             <span class="meta-pill">📐 Silhouette Score: {meta['silhouette']:.4f}</span>
             <div style="font-size:0.82rem; color:#475569 !important; margin-top:6px;"><b>File aktif:</b> {nama_dataset}</div>
         </div>
@@ -940,11 +986,9 @@ if menu == "📊  Ringkasan Eksekutif":
     )
     ringkasan_cluster["Label_Lengkap"] = ringkasan_cluster["Cluster"] + " (" + ringkasan_cluster["Kategori_Segmen"] + ")"
 
-    color_map = {
-        "Cluster 1": "#1D4ED8",
-        "Cluster 2": "#EA580C",
-        "Cluster 3": "#059669",
-    }
+    palette_korporat = ["#1D4ED8", "#EA580C", "#059669", "#7C3AED", "#0891B2", "#DC2626", "#D97706", "#4F46E5"]
+    clusters_sorted = sorted(ringkasan_cluster["Cluster"].unique().tolist(), key=lambda x: int(x.split()[-1]))
+    color_map = {c: palette_korporat[i % len(palette_korporat)] for i, c in enumerate(clusters_sorted)}
 
     col_left, col_right = st.columns(2)
 
@@ -1153,88 +1197,87 @@ elif menu == "🧩  Segmentasi Pelanggan":
 # HALAMAN 3: CUSTOMER TREATMENT
 # ==============================================================================
 elif menu == "🎯  Customer Treatment":
-    st.markdown('<div class="section-header">2. Rekomendasi Strategi Customer Treatment PT. XYZ</div>', unsafe_allow_html=True)
+    st.markdown('<div class="section-header">2. Ide Perlakuan Pelanggan (Customer Treatment) PT. XYZ</div>', unsafe_allow_html=True)
     st.markdown(
-        "Strategi penanganan pelanggan berikut dirumuskan berdasarkan karakteristik perilaku transaksi (**Recency, Frequency, Monetary**) serta kapasitas operasional pengiriman kontainer 20' dan 40' di PT. XYZ."
+        "Supaya gampang dipraktikkan di lapangan, berikut cara memperlakukan tiap kelompok pelanggan berdasarkan kebiasaan order mereka dan kondisi operasional pengiriman kontainer 20' maupun 40' di PT. XYZ."
     )
 
-    stat_c = df_rfm.groupby("Cluster").agg(
-        jml=("Shipper_Clean", "count"),
-        omzet=("Monetary", "sum"),
-        avg_r=("Recency", "mean"),
-        avg_f=("Frequency", "mean"),
+    stat_c = (
+        df_rfm.groupby(["Cluster", "Kategori_Segmen"])
+        .agg(
+            jml=("Shipper_Clean", "count"),
+            omzet=("Monetary", "sum"),
+            avg_r=("Recency", "mean"),
+            avg_f=("Frequency", "mean"),
+        )
+        .reset_index()
     )
+    stat_c["urut"] = stat_c["Cluster"].apply(lambda x: int(x.split()[-1]))
+    stat_c = stat_c.sort_values("urut").reset_index(drop=True)
     total_omzet = df_rfm["Monetary"].sum()
+    total_k = len(stat_c)
 
-    def info_segmen(kode):
-        if kode in stat_c.index:
-            jml = int(stat_c.loc[kode, "jml"])
-            pct = (stat_c.loc[kode, "omzet"] / total_omzet * 100) if total_omzet > 0 else 0
-            avg_r = stat_c.loc[kode, "avg_r"]
-            avg_f = stat_c.loc[kode, "avg_f"]
-            daftar_top = ", ".join(df_rfm[df_rfm["Cluster"] == kode]["Shipper_Clean"].head(5).tolist())
-            return jml, pct, avg_r, avg_f, daftar_top
-        return 0, 0.0, 0.0, 0.0, "-"
+    border_colors = ["#1D4ED8", "#EA580C", "#059669", "#7C3AED", "#0891B2", "#DC2626"]
+    badge_styles = [
+        ("background-color:#DBEAFE; border-color:#93C5FD;"),
+        ("background-color:#FFEDD5; border-color:#FDBA74;"),
+        ("background-color:#D1FAE5; border-color:#6EE7B7;"),
+        ("background-color:#EDE9FE; border-color:#C4B5FD;"),
+        ("background-color:#CFFAFE; border-color:#67E8F9;"),
+        ("background-color:#FEE2E2; border-color:#FCA5A5;"),
+    ]
 
-    j1, p1, r1, f1, top1 = info_segmen("Cluster 1")
-    j2, p2, r2, f2, top2 = info_segmen("Cluster 2")
-    j3, p3, r3, f3, top3 = info_segmen("Cluster 3")
+    for idx, row in stat_c.iterrows():
+        kode = row["Cluster"]
+        kategori = row["Kategori_Segmen"]
+        jml = int(row["jml"])
+        pct = (row["omzet"] / total_omzet * 100) if total_omzet > 0 else 0.0
+        avg_r = row["avg_r"]
+        daftar_top = ", ".join(df_rfm[df_rfm["Cluster"] == kode]["Shipper_Clean"].head(5).tolist())
+        b_col = border_colors[idx % len(border_colors)]
+        b_sty = badge_styles[idx % len(badge_styles)]
 
-    st.markdown(
-        f"""
-        <div class="treatment-card" style="border-left-color: #1D4ED8;">
-            <div class="treatment-header">
-                <h4 class="treatment-title">Cluster 1 — Pelanggan Utama (Key Accounts)</h4>
-                <span class="treatment-badge" style="background-color:#DBEAFE; border-color:#93C5FD;">{j1} Shipper • {p1:.2f}% Kontribusi Omzet • Rata-rata Recency {r1:.1f} Hari</span>
+        if idx == 0:
+            subjudul = f"{kode} — {kategori} (Pelanggan Paling Setia & Paling Besar)"
+            label_akun = "Siapa saja mereka?"
+            inti = "Dijaga betul-betul jangan sampai kabur ke jasa ekspedisi lain, karena pemasukan utama perusahaan datang dari kelompok ini."
+            poin_html = """
+                <li><b>Kasih PIC (Orang Khusus) yang Gampang Dihubungi:</b> Siapkan satu staf khusus yang selalu siap sedia kalau mereka butuh bantuan soal jadwal truk atau ada kendala mendadak di lapangan.</li>
+                <li><b>Dahulukan Truk & Kontainer untuk Mereka:</b> Pastikan stok truk dan kontainer ukuran 20 <i>feet</i> maupun 40 <i>feet</i> selalu aman buat mereka, apalagi pas lagi ramai-ramainya pengiriman di bulan Mei, Juli, dan Desember.</li>
+                <li><b>Truk Datang Pagi & Dokumen Cepat Beres:</b> Usahakan truk sudah sampai di pabrik sebelum jam 07.00 pagi biar bongkar-muat lancar, dan bantu urus dokumen bea cukai (seperti SPPB atau E-COO) secepat mungkin.</li>
+                <li><b>Tawarkan Kontrak Harga Tahunan & Tagihan yang Rapi:</b> Beri kepastian harga lewat kontrak tahunan supaya mereka tenang, ditambah catatan tagihan bulanan yang jelas dan gampang dicek bagian keuangan mereka.</li>
+            """
+        elif idx == total_k - 1:
+            subjudul = f"{kode} — {kategori} (Sudah Lama Tidak Order)"
+            label_akun = "Pelanggan Lama yang Dulu Ordernya Besar:"
+            inti = "Ajak mereka balik order lagi tanpa keluar banyak biaya operasional dan tenaga sales."
+            poin_html = """
+                <li><b>Tawarkan Harga Promo Rute Balik via WhatsApp/Email:</b> Kirim penawaran harga spesial lewat WhatsApp resmi atau email dengan memanfaatkan truk yang kebetulan kosong saat perjalanan balik di area Surabaya, Sidoarjo, Gresik, Mojokerto, dan Pasuruan.</li>
+                <li><b>Telepon Langsung 10–15 Mantan Pelanggan Terbesar:</b> Hubungi pelanggan lama yang dulu transaksinya paling besar untuk ngobrol santai—tanyakan apakah dulu ada kendala harga, jadwal truk, atau memang pengiriman mereka sedang musiman.</li>
+                <li><b>Sales Datang ke Lokasi Kalau Sudah Ada Respons:</b> Supaya hemat waktu dan bensin, tim sales cukup mengunjungi pelanggan yang memang membalas pesan promo atau minta dibuatkan penawaran harga.</li>
+            """
+        else:
+            subjudul = f"{kode} — {kategori} (Pelanggan Rutin yang Masih Bisa Ditingkatkan)"
+            label_akun = "Contoh Pelanggan Teratas:"
+            inti = "Mereka sudah pernah dan cukup rutin pakai jasa kita, jadi tugas kita bikin mereka makin sering kirim barang dan mau coba layanan kita yang lain."
+            poin_html = """
+                <li><b>Kasih Diskon Kalau Pengirimannya Nambah:</b> Beri potongan harga bertahap kalau dalam 3 bulan jumlah pengiriman mereka naik dibanding sebelumnya.</li>
+                <li><b>Tawarkan Paket Lengkap (Truk + Urus Dokumen):</b> Kalau selama ini mereka cuma sewa truknya saja, tawarkan sekalian jasa pengurusan dokumen ekspor-impor biar mereka tidak perlu repot mengurus di tempat lain.</li>
+                <li><b>Ajak Pakai Rute Sekalian Jalan:</b> Kalau mereka biasanya cuma kirim barang impor, tawarkan juga layanan untuk ekspor atau pakai kontainer arah balik dengan harga yang lebih bersahabat.</li>
+                <li><b>Rutin Sapa Sebulan Sekali:</b> Hubungi mereka minimal sebulan sekali—terutama menjelang bulan-bulan sibuk—untuk menanyakan rencana pengiriman berikutnya sebelum mereka cari vendor lain.</li>
+            """
+
+        st.markdown(
+            f"""
+            <div class="treatment-card" style="border-left-color: {b_col};">
+                <div class="treatment-header">
+                    <h4 class="treatment-title">{subjudul}</h4>
+                    <span class="treatment-badge" style="{b_sty}">{jml} Perusahaan • Sumbang {pct:.2f}% Pemasukan • Terakhir Order Rata-Rata {avg_r:.1f} Hari Lalu</span>
+                </div>
+                <div class="treatment-account-box"><b>{label_akun}</b> {daftar_top}</div>
+                <p><b>Intinya harus ngapain?</b> {inti}</p>
+                <ul>{poin_html}</ul>
             </div>
-            <div class="treatment-account-box"><b>Akun Prioritas Teratas:</b> {top1}</div>
-            <p><b>Sasaran Strategis:</b> Mempertahankan tingkat retensi maksimal (<i>zero churn</i>) serta melindungi pangsa pengiriman utama dari kompetitor.</p>
-            <ul>
-                <li><b>Dedicated Key Account Management:</b> Menugaskan <i>Account Executive</i> khusus yang responsif menangani koordinasi jadwal maupun kendala operasional kapan saja.</li>
-                <li><b>Prioritas Alokasi Armada & Kontainer:</b> Menjamin ketersediaan unit truk serta stok kontainer ukuran 20 <i>feet</i> dan 40 <i>feet</i>, khususnya pada puncak musim pengiriman (Mei, Juli, dan Desember).</li>
-                <li><b>Service Level Agreement (SLA) Ketat:</b> Memastikan ketepatan waktu kedatangan armada di lokasi muat pabrik sebelum pukul 07.00 WIB serta percepatan penyelesaian dokumen kepabeanan (SPPB/E-COO).</li>
-                <li><b>Skema Kontrak & Administrasi Korporat:</b> Menawarkan perjanjian tarif tahunan yang kompetitif disertai rekonsiliasi tagihan bulanan yang terstruktur.</li>
-            </ul>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    st.markdown(
-        f"""
-        <div class="treatment-card" style="border-left-color: #EA580C;">
-            <div class="treatment-header">
-                <h4 class="treatment-title">Cluster 2 — Pelanggan Aktif Reguler (Growth Accounts)</h4>
-                <span class="treatment-badge" style="background-color:#FFEDD5; border-color:#FDBA74;">{j2} Shipper • {p2:.2f}% Kontribusi Omzet • Rata-rata Recency {r2:.1f} Hari</span>
-            </div>
-            <div class="treatment-account-box"><b>Akun Potensial Teratas:</b> {top2}</div>
-            <p><b>Sasaran Strategis:</b> Meningkatkan frekuensi pengiriman serta memperluas adopsi layanan terpadu (<i>up-selling</i> & <i>cross-selling</i>).</p>
-            <ul>
-                <li><b>Insentif Volume Triwulanan:</b> Memberikan skema rabat atau potongan tarif berjenjang bagi pelanggan yang meningkatkan jumlah pengiriman setiap kuartal.</li>
-                <li><b>Penawaran Paket Bundling Terpadu:</b> Mengintegrasikan layanan angkutan <i>trucking</i> dengan jasa pengurusan kepabeanan (PPJK) bagi pelanggan yang baru menggunakan layanan transportasi saja.</li>
-                <li><b>Optimalisasi Rute Ekspor–Impor:</b> Mendorong pelanggan pengguna jasa impor untuk memanfaatkan layanan ekspor maupun skema kontainer balikan.</li>
-                <li><b>Evaluasi Akun Berkala:</b> Melakukan komunikasi proaktif setiap 30 hari menjelang periode kenaikan permintaan industri.</li>
-            </ul>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    st.markdown(
-        f"""
-        <div class="treatment-card" style="border-left-color: #059669;">
-            <div class="treatment-header">
-                <h4 class="treatment-title">Cluster 3 — Pelanggan Pasif / Berisiko (Win-Back Accounts)</h4>
-                <span class="treatment-badge" style="background-color:#D1FAE5; border-color:#6EE7B7;">{j3} Shipper • {p3:.2f}% Kontribusi Omzet • Rata-rata Recency {r3:.1f} Hari</span>
-            </div>
-            <div class="treatment-account-box"><b>Akun Historis Bernilai Tinggi:</b> {top3}</div>
-            <p><b>Sasaran Strategis:</b> Mengaktifkan kembali pelanggan lama melalui pendekatan pemasaran yang efisien dan terukur.</p>
-            <ul>
-                <li><b>Penawaran Tarif Khusus Rute Balikan:</b> Mengirimkan penawaran harga kompetitif melalui kanal resmi WhatsApp Bisnis dan email dengan memanfaatkan kapasitas truk kosong di koridor Surabaya–Sidoarjo–Gresik–Mojokerto–Pasuruan.</li>
-                <li><b>Win-Back Call Terfokus:</b> Menghubungi 10 hingga 15 mantan pelanggan dengan nilai transaksi historis tertinggi untuk mengidentifikasi kebutuhan musiman maupun hambatan tarif.</li>
-                <li><b>Efisiensi Biaya Akuisisi Sales:</b> Memprioritaskan kunjungan langsung tim penjualan hanya kepada pelanggan yang menunjukkan respons positif atau meminta penawaran resmi.</li>
-            </ul>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+            """,
+            unsafe_allow_html=True,
+        )
