@@ -20,7 +20,7 @@ st.set_page_config(
 )
 
 # ==============================================================================
-# CSS CUSTOM: LATAR PUTIH, TULISAN AREA UTAMA HITAM & PADDING ATAS RAPI
+# CSS CUSTOM: LATAR PUTIH & SELURUH TULISAN AREA UTAMA BERWARNA HITAM
 # ==============================================================================
 st.markdown(
     """
@@ -54,16 +54,6 @@ st.markdown(
     [data-testid="stWidgetLabel"] label,
     [data-testid="stWidgetLabel"] p {
         color: #000000 !important;
-    }
-
-    /* Alert / pesan error agar terang dan mudah dibaca */
-    [data-testid="stAlert"] {
-        background-color: #FEF2F2 !important;
-        border: 1px solid #FCA5A5 !important;
-        color: #7F1D1D !important;
-    }
-    [data-testid="stAlert"] p, [data-testid="stAlert"] div {
-        color: #7F1D1D !important;
     }
 
     /* Sidebar tetap navy gelap elegan dengan teks putih */
@@ -136,6 +126,17 @@ st.markdown(
         line-height: 1.2;
     }
 
+    /* Kotak status menunggu file */
+    .empty-state-box {
+        background-color: #F8FAFC;
+        border: 1px solid #CBD5E1;
+        border-radius: 12px;
+        padding: 28px 24px;
+        text-align: center;
+        margin-top: 16px;
+        color: #000000 !important;
+    }
+
     /* Kartu rekomendasi Customer Treatment */
     .treatment-card {
         background-color: #F8FAFC;
@@ -158,6 +159,34 @@ st.markdown(
         line-height: 1.55;
     }
 
+    /* Tabel HTML terang dengan tulisan hitam */
+    table.custom-table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 8px;
+        margin-bottom: 16px;
+        font-size: 0.9rem;
+        background-color: #FFFFFF;
+        color: #000000;
+    }
+    table.custom-table th {
+        background-color: #F1F5F9;
+        color: #000000 !important;
+        font-weight: 700;
+        text-align: left;
+        padding: 10px 12px;
+        border: 1px solid #CBD5E1;
+    }
+    table.custom-table td {
+        padding: 9px 12px;
+        border: 1px solid #E2E8F0;
+        color: #000000 !important;
+        background-color: #FFFFFF;
+    }
+    table.custom-table tr:nth-child(even) td {
+        background-color: #F8FAFC;
+    }
+
     /* Tombol download & aksi */
     .stDownloadButton button, .stButton button {
         background-color: #0F1E36 !important;
@@ -171,7 +200,7 @@ st.markdown(
     }
 
     /* Input teks & selectbox */
-    input, select, textarea {
+    input, select, textarea, [data-baseweb="select"] > div {
         color: #000000 !important;
         background-color: #FFFFFF !important;
     }
@@ -210,13 +239,24 @@ def parse_tanggal_faktur(val, tahun_default=None):
         return pd.NaT
     if isinstance(val, (pd.Timestamp, np.datetime64, datetime)):
         dt = pd.to_datetime(val, errors="coerce")
+    elif isinstance(val, (int, float, np.number)) and not isinstance(val, bool):
+        num = float(val)
+        if 40000 <= num <= 55000:
+            dt = pd.to_datetime(num, unit="D", origin="1899-12-30", errors="coerce")
+        else:
+            dt = pd.to_datetime(str(int(num)), format="%Y%m%d", errors="coerce")
     else:
         s = str(val).strip().lower()
         if not s or s in ["nan", "nat", "none", "-"]:
             return pd.NaT
+        if re.fullmatch(r"\d{5}(\.0+)?", s):
+            num = float(s)
+            if 40000 <= num <= 55000:
+                return pd.to_datetime(num, unit="D", origin="1899-12-30", errors="coerce")
         for k, v in BULAN_ID.items():
             s = re.sub(rf"\b{k}\b", v, s)
         dt = pd.to_datetime(s, dayfirst=True, errors="coerce")
+
     if pd.notna(dt) and tahun_default is not None:
         if dt.year < 2000 or dt.year > 2100:
             try:
@@ -228,14 +268,13 @@ def parse_tanggal_faktur(val, tahun_default=None):
 def parse_nominal_rupiah(val):
     if pd.isna(val):
         return np.nan
-    if isinstance(val, (int, float, np.number)):
+    if isinstance(val, (int, float, np.number)) and not isinstance(val, bool):
         return float(val)
     s = str(val).strip()
     s = re.sub(r"(?i)rp\.?\s*", "", s)
     s = s.replace(" ", "")
-    if not s:
+    if not s or s.lower() in ["nan", "none", "-"]:
         return np.nan
-    # Tangani format pemisah ribuan titik/koma
     if "," in s and "." in s:
         if s.rfind(",") > s.rfind("."):
             s = s.replace(".", "").replace(",", ".")
@@ -258,10 +297,10 @@ def standardize_shipper(name):
     return SHIPPER_MAP.get(s, s)
 
 def ekstrak_sheet_mentah(df_raw_sheet, tahun_default=None):
-    """Mendeteksi header kolom Shipper, No Faktur, Tgl Faktur, dan Total secara otomatis."""
+    """Mendeteksi header kolom berdasarkan indeks posisi (iloc) agar bebas konflik kolom duplikat."""
     hdr_idx = None
     for idx in range(min(25, len(df_raw_sheet))):
-        row_vals = [str(x).strip().lower() for x in df_raw_sheet.iloc[idx].tolist()]
+        row_vals = [str(x).strip().lower() if pd.notna(x) else "" for x in df_raw_sheet.iloc[idx].tolist()]
         has_shipper = any("shipper" in v or "pelanggan" in v or "customer" in v for v in row_vals)
         has_total = any(v == "total" or "shipping" in v or "monetary" in v or "tagihan" in v for v in row_vals)
         if has_shipper and has_total:
@@ -271,43 +310,44 @@ def ekstrak_sheet_mentah(df_raw_sheet, tahun_default=None):
     if hdr_idx is None:
         return None
 
-    df_tmp = df_raw_sheet.iloc[hdr_idx + 1:].copy()
-    df_tmp.columns = [str(c).strip() for c in df_raw_sheet.iloc[hdr_idx].tolist()]
+    headers = [str(c).strip().lower() if pd.notna(c) else "" for c in df_raw_sheet.iloc[hdr_idx].tolist()]
+    df_body = df_raw_sheet.iloc[hdr_idx + 1:].reset_index(drop=True)
 
-    col_map = {}
-    for c in df_tmp.columns:
-        cl = c.lower()
-        if ("shipper" in cl or "pelanggan" in cl or "customer" in cl) and "Shipper" not in col_map.values():
-            col_map[c] = "Shipper"
-        elif (("no" in cl and "faktur" in cl) or "invoice" in cl) and "No_Faktur" not in col_map.values():
-            col_map[c] = "No_Faktur"
-        elif ((("tgl" in cl or "tanggal" in cl) and "faktur" in cl) or "date" in cl) and "Tgl_Faktur" not in col_map.values():
-            col_map[c] = "Tgl_Faktur"
-        elif (cl == "total" or "shipping" in cl or "tagihan" in cl) and "Total" not in col_map.values():
-            col_map[c] = "Total"
+    idx_shipper = None
+    idx_faktur = None
+    idx_tgl = None
+    idx_total = None
 
-    if "Tgl_Faktur" not in col_map.values():
-        for c in df_tmp.columns:
-            cl = c.lower()
+    for i, cl in enumerate(headers):
+        if idx_shipper is None and ("shipper" in cl or "pelanggan" in cl or "customer" in cl):
+            idx_shipper = i
+        elif idx_faktur is None and (("no" in cl and "faktur" in cl) or "invoice" in cl):
+            idx_faktur = i
+        elif idx_tgl is None and ((("tgl" in cl or "tanggal" in cl) and "faktur" in cl) or "date" in cl):
+            idx_tgl = i
+        elif idx_total is None and (cl == "total" or "shipping" in cl or "tagihan" in cl):
+            idx_total = i
+
+    if idx_tgl is None:
+        for i, cl in enumerate(headers):
             if cl in ["tgl", "tanggal"] or "tgl" in cl or "tanggal" in cl:
-                col_map[c] = "Tgl_Faktur"
+                idx_tgl = i
                 break
 
-    if "Shipper" not in col_map.values() or "Total" not in col_map.values() or "Tgl_Faktur" not in col_map.values():
+    if idx_shipper is None or idx_tgl is None or idx_total is None:
         return None
 
-    sub = df_tmp[list(col_map.keys())].rename(columns=col_map).copy()
-    if "No_Faktur" not in sub.columns:
-        sub["No_Faktur"] = [f"INV-{i+1}" for i in range(len(sub))]
-    sub["Tahun_Default"] = tahun_default
-
-    # Ubah seluruh kolom ke dtype object sebelum penggabungan antar-sheet
-    # agar tidak terjadi konflik DateTime64DType vs Float64DType pada pd.concat
-    return sub.astype(object)
+    return pd.DataFrame({
+        "Shipper": df_body.iloc[:, idx_shipper].tolist(),
+        "No_Faktur": df_body.iloc[:, idx_faktur].tolist() if idx_faktur is not None else [f"INV-{k+1}" for k in range(len(df_body))],
+        "Tgl_Faktur": df_body.iloc[:, idx_tgl].tolist(),
+        "Total": df_body.iloc[:, idx_total].tolist(),
+        "Tahun_Default": [tahun_default] * len(df_body),
+    }, dtype=object)
 
 @st.cache_data(show_spinner=False)
-def proses_data_mentah_ke_rfm(file_bytes_list):
-    """Menjalankan preprocessing 6 tahap dari file mentah, membentuk RFM, dan clustering K-Means."""
+def proses_data_mentah_ke_rfm_v2(file_bytes_list):
+    """Alur lengkap: Data Mentah -> Preprocessing 6 Tahap -> Model RFM -> Clustering K-Means."""
     raw_list = []
     total_sheets = 0
 
@@ -316,7 +356,7 @@ def proses_data_mentah_ke_rfm(file_bytes_list):
         tahun_default = int(tahun_match.group(0)) if tahun_match else None
 
         if fname.lower().endswith(".csv"):
-            df_sheet = pd.read_csv(io.BytesIO(fbytes), header=None)
+            df_sheet = pd.read_csv(io.BytesIO(fbytes), header=None, dtype=object)
             total_sheets += 1
             extracted = ekstrak_sheet_mentah(df_sheet, tahun_default)
             if extracted is not None:
@@ -325,7 +365,7 @@ def proses_data_mentah_ke_rfm(file_bytes_list):
             xls = pd.ExcelFile(io.BytesIO(fbytes))
             for sheet in xls.sheet_names:
                 total_sheets += 1
-                df_sheet = pd.read_excel(xls, sheet_name=sheet, header=None)
+                df_sheet = pd.read_excel(xls, sheet_name=sheet, header=None, dtype=object)
                 extracted = ekstrak_sheet_mentah(df_sheet, tahun_default)
                 if extracted is not None:
                     raw_list.append(extracted)
@@ -337,17 +377,17 @@ def proses_data_mentah_ke_rfm(file_bytes_list):
 
     df_raw = pd.concat(raw_list, ignore_index=True)
 
-    # Tahap 1: Data mentah gabungan
+    # Tahap 1: Penggabungan Data Mentah
     n1, u1 = len(df_raw), df_raw["Shipper"].dropna().astype(str).nunique()
 
-    # Tahap 2: Hapus baris kosong & baris rekapitulasi 'TOTAL'
+    # Tahap 2: Penghapusan Baris Kosong & Rekapitulasi ('TOTAL')
     df2 = df_raw.dropna(subset=["Shipper", "Total"]).copy()
     df2["Shipper_Str"] = df2["Shipper"].astype(str).str.strip()
     df2 = df2[df2["Shipper_Str"] != ""]
     df2 = df2[~df2["Shipper_Str"].str.upper().str.contains(r"\bTOTAL\b|SHIPPER", na=False)]
     n2, u2 = len(df2), df2["Shipper_Str"].nunique()
 
-    # Tahap 3: Hapus transaksi batal ('BATAL')
+    # Tahap 3: Penghapusan Transaksi Batal ('BATAL')
     mask_batal = (
         df2["Shipper_Str"].str.upper().str.contains("BATAL", na=False)
         | df2["No_Faktur"].astype(str).str.upper().str.contains("BATAL", na=False)
@@ -355,36 +395,36 @@ def proses_data_mentah_ke_rfm(file_bytes_list):
     df3 = df2[~mask_batal].copy()
     n3, u3 = len(df3), df3["Shipper_Str"].nunique()
 
-    # Tahap 4: Standardisasi & koreksi tanggal faktur
+    # Tahap 4: Standardisasi & Koreksi Tanggal Faktur
     df3["Tgl_Clean"] = [parse_tanggal_faktur(t, y) for t, y in zip(df3["Tgl_Faktur"], df3["Tahun_Default"])]
     df4 = df3.dropna(subset=["Tgl_Clean"]).copy()
     n4, u4 = len(df4), df4["Shipper_Str"].nunique()
 
-    # Tahap 5: Penyaringan nilai shipping cost > 0
+    # Tahap 5: Penyaringan Nilai Shipping Cost > 0
     df4["Total_Clean"] = df4["Total"].apply(parse_nominal_rupiah)
     df5 = df4[df4["Total_Clean"] > 0].copy()
     n5, u5 = len(df5), df5["Shipper_Str"].nunique()
 
-    # Tahap 6: Standardisasi nama shipper & deduplikasi
+    # Tahap 6: Standardisasi Nama Shipper & Deduplikasi
     df5["Shipper_Clean"] = df5["Shipper_Str"].apply(standardize_shipper)
     df5["No_Faktur_Str"] = df5["No_Faktur"].astype(str).str.strip()
     df_clean = df5.drop_duplicates(subset=["Shipper_Clean", "No_Faktur_Str", "Tgl_Clean", "Total_Clean"]).copy()
     n6, u6 = len(df_clean), df_clean["Shipper_Clean"].nunique()
 
     tabel_prep = pd.DataFrame({
-        "Tahap": [
+        "Tahap Preprocessing": [
             "1. Penggabungan Data Mentah",
             "2. Penghapusan Baris Kosong & TOTAL",
             "3. Penghapusan Transaksi BATAL",
-            "4. Standardisasi Tanggal Faktur",
+            "4. Standardisasi & Koreksi Tanggal Faktur",
             "5. Filter Shipping Cost > 0",
-            "6. Standardisasi Nama & Deduplikasi",
+            "6. Standardisasi Nama Shipper & Deduplikasi",
         ],
-        "Jumlah Baris": [n1, n2, n3, n4, n5, n6],
+        "Jumlah Baris Data": [n1, n2, n3, n4, n5, n6],
         "Shipper Unik": [u1, u2, u3, u4, u5, u6],
     })
 
-    # Pembentukan variabel RFM (tanggal acuan = tanggal transaksi terakhir di dataset)
+    # Pembentukan Model Variabel RFM (tanggal acuan = tanggal transaksi terakhir di dataset)
     tgl_acuan = df_clean["Tgl_Clean"].max()
     df_rfm = df_clean.groupby("Shipper_Clean").agg(
         Recency=("Tgl_Clean", lambda x: (tgl_acuan - x.max()).days),
@@ -392,7 +432,7 @@ def proses_data_mentah_ke_rfm(file_bytes_list):
         Monetary=("Total_Clean", "sum"),
     ).reset_index()
 
-    # Normalisasi Min-Max
+    # Normalisasi Min-Max [0, 1]
     scaler = MinMaxScaler()
     rfm_scaled = scaler.fit_transform(df_rfm[["Recency", "Frequency", "Monetary"]])
     df_rfm[["R_norm", "F_norm", "M_norm"]] = rfm_scaled
@@ -403,7 +443,7 @@ def proses_data_mentah_ke_rfm(file_bytes_list):
     df_rfm["Cluster_Raw"] = km.fit_predict(rfm_scaled)
     sil_score = silhouette_score(rfm_scaled, df_rfm["Cluster_Raw"]) if len(df_rfm) > k_opt else 0.0
 
-    # Urutkan klaster berdasarkan rata-rata Recency terkecil -> terbesar
+    # Urutkan klaster otomatis berdasarkan rata-rata Recency terkecil -> terbesar
     order_k = df_rfm.groupby("Cluster_Raw")["Recency"].mean().sort_values(ascending=True).index.tolist()
     kode_map = {order_k[i]: f"Cluster {i+1}" for i in range(len(order_k))}
     nama_map = {
@@ -427,62 +467,17 @@ def proses_data_mentah_ke_rfm(file_bytes_list):
     }
     return df_rfm, tabel_prep, meta
 
-def buat_data_demo():
-    """Data sampel bawaan sebelum pengguna mengunggah file Excel mentah."""
-    data = [
-        ("KIAS", 0, 2485, 25051062162),
-        ("TJIWI KIMIA", 0, 3217, 20918804970),
-        ("WINGS SURYA", 1, 1591, 11912277971),
-        ("MULTI DUTA", 245, 484, 2968209600),
-        ("TRIAS SENTOSA", 254, 309, 2963223513),
-        ("OLYMPIC", 169, 862, 1785060000),
-        ("PERWINDA", 330, 147, 1625780220),
-        ("TRIAS", 5, 82, 1525589892),
-        ("MSTJKT", 91, 277, 1323151100),
-        ("ALP PETRO", 0, 119, 1217025581),
-        ("GMB", 24, 95, 845000000),
-        ("TPC INDO", 42, 68, 620000000),
-        ("KLINE", 18, 54, 510000000),
-        ("TRIJAYA", 65, 41, 412000000),
-        ("CAKRAWALA", 37, 12, 95000000),
-        ("ECO PRIMA ENERGI", 680, 15, 185000000),
-        ("FIVE STAR", 596, 8, 72000000),
-        ("BALI PUTRA", 740, 11, 110000000),
-        ("DAESANG", 634, 6, 48000000),
-        ("ABIAN", 812, 9, 94000000),
-        ("MJT", 1022, 1, 858000),
-    ]
-    df = pd.DataFrame(data, columns=["Shipper_Clean", "Recency", "Frequency", "Monetary"])
-    scaler = MinMaxScaler()
-    df[["R_norm", "F_norm", "M_norm"]] = scaler.fit_transform(df[["Recency", "Frequency", "Monetary"]])
-    km = KMeans(n_clusters=3, init="k-means++", n_init=20, random_state=42)
-    df["Cluster_Raw"] = km.fit_predict(df[["R_norm", "F_norm", "M_norm"]])
-    order_k = df.groupby("Cluster_Raw")["Recency"].mean().sort_values(ascending=True).index.tolist()
-    kode_map = {order_k[i]: f"Cluster {i+1}" for i in range(3)}
-    nama_map = {
-        "Cluster 1": "Pelanggan Utama",
-        "Cluster 2": "Pelanggan Aktif Reguler",
-        "Cluster 3": "Pelanggan Pasif / Berisiko",
-    }
-    df["Cluster"] = df["Cluster_Raw"].map(kode_map)
-    df["Kategori_Segmen"] = df["Cluster"].map(nama_map)
-    meta = {
-        "total_sheets": 36,
-        "total_transaksi_valid": int(df["Frequency"].sum()),
-        "total_shipper": len(df),
-        "total_monetary": float(df["Monetary"].sum()),
-        "jumlah_segmen": 3,
-        "tgl_acuan": "31-12-2025",
-        "silhouette": 0.7211,
-    }
-    return df, None, meta
-
 def format_rupiah_singkat(nilai):
     if nilai >= 1e9:
         return f"Rp {nilai / 1e9:,.2f} M".replace(",", "X").replace(".", ",").replace("X", ".")
     elif nilai >= 1e6:
         return f"Rp {nilai / 1e6:,.1f} Jt".replace(",", "X").replace(".", ",").replace("X", ".")
     return f"Rp {nilai:,.0f}".replace(",", ".")
+
+def render_tabel_putih(df):
+    """Render DataFrame menjadi tabel HTML berlatar putih dengan teks hitam pekat."""
+    html = df.to_html(index=False, classes="custom-table", border=0)
+    st.markdown(f"<div style='overflow-x:auto;'>{html}</div>", unsafe_allow_html=True)
 
 # ==============================================================================
 # SIDEBAR NAVIGATION
@@ -505,10 +500,6 @@ with st.sidebar:
     )
     st.markdown("---")
     st.markdown(
-        "<p style='font-size:0.85rem; color:#CBD5E1 !important;'>Mode demo • Tanpa login</p>",
-        unsafe_allow_html=True,
-    )
-    st.markdown(
         """
         <div class="sidebar-info-box">
             Unggah file Excel transaksi mentah PT XYZ untuk menjalankan pembersihan data otomatis, perhitungan RFM, segmentasi K-Means, dan rekomendasi <i>customer treatment</i>.
@@ -528,27 +519,50 @@ uploaded_files = st.file_uploader(
     accept_multiple_files=True,
 )
 
-if uploaded_files:
-    try:
+# JIKA BELUM ADA FILE YANG DIUNGGAH -> KOSONGKAN HALAMAN ANALISIS
+if not uploaded_files:
+    st.markdown(
+        """
+        <div class="empty-state-box">
+            <h3 style="margin-top:0;">Belum Ada File Data Transaksi yang Diunggah</h3>
+            <p style="margin-bottom:0;">
+                Silakan unggah file Excel laporan penjualan mentah (format <b>.xlsx</b>, <b>.xls</b>, atau <b>.csv</b>) pada kotak di atas.<br>
+                Sistem akan otomatis melakukan <b>Data Preprocessing</b>, membangun <b>Model RFM</b>, menghasilkan <b>Cluster Pelanggan</b>, dan menyusun rekomendasi <b>Customer Treatment</b>.
+            </p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    st.stop()
+
+# JIKA FILE SUDAH DIUNGGAH -> JALANKAN PIPELINE LENGKAP
+try:
+    with st.spinner("Sedang membersihkan data mentah, membentuk model RFM, dan mengelompokkan pelanggan..."):
         file_payload = [(f.name, f.getvalue()) for f in uploaded_files]
-        df_rfm, tabel_prep, meta = proses_data_mentah_ke_rfm(file_payload)
+        df_rfm, tabel_prep, meta = proses_data_mentah_ke_rfm_v2(file_payload)
         nama_dataset = ", ".join([f.name for f in uploaded_files])
-    except Exception as e:
-        st.error(f"Gagal memproses file mentah: {e}")
-        df_rfm, tabel_prep, meta = buat_data_demo()
-        nama_dataset = "Data Sampel PT XYZ (Fallback)"
-else:
-    df_rfm, tabel_prep, meta = buat_data_demo()
-    nama_dataset = "Data Sampel PT XYZ (Unggah file Excel mentah di atas untuk analisis data aktual)"
+    st.markdown(
+        f"<div style='background-color:#ECFDF5; border:1px solid #6EE7B7; border-radius:8px; padding:10px 14px; color:#000000; margin-top:8px;'>"
+        f"<b>Berhasil diproses:</b> {meta['total_sheets']} sheet menjadi <b>{meta['total_transaksi_valid']:,}</b> transaksi valid dari <b>{meta['total_shipper']}</b> shipper unik."
+        f"</div>".replace(",", "."),
+        unsafe_allow_html=True,
+    )
+except Exception as e:
+    st.markdown(
+        f"<div style='background-color:#FEF2F2; border:1px solid #FCA5A5; border-radius:8px; padding:12px 16px; color:#000000; margin-top:8px;'>"
+        f"<b>Gagal memproses file mentah:</b> {e}"
+        f"</div>",
+        unsafe_allow_html=True,
+    )
+    st.stop()
 
 st.markdown(
-    f"<p style='color:#000000; font-size:0.92rem; margin-top:4px;'><b>Dataset:</b> {nama_dataset}  |  <b>Tanggal acuan RFM:</b> {meta['tgl_acuan']}  |  <b>Silhouette Score:</b> {meta['silhouette']:.4f}</p>",
+    f"<p style='color:#000000; font-size:0.92rem; margin-top:8px;'><b>Dataset:</b> {nama_dataset}  |  <b>Tanggal acuan RFM:</b> {meta['tgl_acuan']}  |  <b>Silhouette Score:</b> {meta['silhouette']:.4f}</p>",
     unsafe_allow_html=True,
 )
 
-if tabel_prep is not None:
-    with st.expander("Lihat Rekapitulasi Pembersihan Data Mentah -> Siap RFM (6 Tahap)", expanded=False):
-        st.dataframe(tabel_prep, use_container_width=True, hide_index=True)
+with st.expander("Lihat Rekapitulasi Data Preprocessing (Data Mentah -> Siap RFM)", expanded=False):
+    render_tabel_putih(tabel_prep)
 
 st.markdown("---")
 
@@ -730,9 +744,12 @@ elif menu == "Segmentasi Pelanggan":
     profil_cluster[["Rata_Rata_Recency_Hari", "Rata_Rata_Frequency"]] = profil_cluster[
         ["Rata_Rata_Recency_Hari", "Rata_Rata_Frequency"]
     ].round(2)
+    profil_cluster[["Rata_Rata_Monetary_Rp", "Total_Monetary_Rp"]] = profil_cluster[
+        ["Rata_Rata_Monetary_Rp", "Total_Monetary_Rp"]
+    ].round(0)
 
     st.markdown("### Profil Karakteristik Setiap Cluster")
-    st.dataframe(profil_cluster, use_container_width=True, hide_index=True)
+    render_tabel_putih(profil_cluster)
 
     st.markdown("### Daftar Hasil Segmentasi Seluruh Pelanggan (Shipper)")
     col_f1, col_f2 = st.columns([1, 2])
@@ -750,6 +767,9 @@ elif menu == "Segmentasi Pelanggan":
     if cari_nama.strip():
         df_tampil = df_tampil[df_tampil["Shipper_Clean"].str.contains(cari_nama.strip().upper(), na=False)]
 
+    df_tampil_fmt = df_tampil.copy()
+    df_tampil_fmt[["R_norm", "F_norm", "M_norm"]] = df_tampil_fmt[["R_norm", "F_norm", "M_norm"]].round(4)
+
     kolom_tabel = [
         "Shipper_Clean",
         "Recency",
@@ -761,15 +781,16 @@ elif menu == "Segmentasi Pelanggan":
         "Cluster",
         "Kategori_Segmen",
     ]
-    st.dataframe(df_tampil[kolom_tabel], use_container_width=True, hide_index=True)
+    render_tabel_putih(df_tampil_fmt[kolom_tabel])
 
     buffer_excel = io.BytesIO()
     with pd.ExcelWriter(buffer_excel, engine="openpyxl") as writer:
-        profil_cluster.to_excel(writer, sheet_name="Profil_Cluster", index=False)
-        df_rfm[kolom_tabel].to_excel(writer, sheet_name="Hasil_Segmentasi_RFM", index=False)
+        tabel_prep.to_excel(writer, sheet_name="1_Data_Preprocessing", index=False)
+        profil_cluster.to_excel(writer, sheet_name="2_Profil_Cluster", index=False)
+        df_rfm[kolom_tabel].to_excel(writer, sheet_name="3_Hasil_Segmentasi_RFM", index=False)
 
     st.download_button(
-        label="Download Hasil Segmentasi RFM (.xlsx)",
+        label="Download Hasil Lengkap Preprocessing & Segmentasi (.xlsx)",
         data=buffer_excel.getvalue(),
         file_name=f"Hasil_Segmentasi_RFM_{meta['tgl_acuan']}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
