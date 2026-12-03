@@ -6,6 +6,7 @@ import pandas as pd
 import openpyxl
 import streamlit as st
 import plotly.express as px
+import plotly.graph_objects as go
 from sklearn.preprocessing import MinMaxScaler
 from sklearn.cluster import KMeans
 from sklearn.metrics import silhouette_score
@@ -14,32 +15,41 @@ from sklearn.metrics import silhouette_score
 # KONFIGURASI HALAMAN
 # ==============================================================================
 st.set_page_config(
-    page_title="PT. XYZ - Customer Intelligence",
-    page_icon="🚚",
+    page_title="PT. XYZ | Enterprise Customer Intelligence",
+    page_icon="🚢",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
 # ==============================================================================
-# CSS CUSTOM: LATAR PUTIH & SELURUH TULISAN AREA UTAMA BERWARNA HITAM
+# CSS CUSTOM: EXECUTIVE CORPORATE THEME (PUTIH BERSIH, TEKS HITAM TAJAM, NAVY ACCENT)
 # ==============================================================================
 st.markdown(
     """
     <style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+
+    html, body, [class*="css"] {
+        font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+    }
+
     .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"], .main {
-        background-color: #FFFFFF !important;
+        background-color: #F8FAFC !important;
         color: #000000 !important;
     }
 
     .block-container {
-        padding-top: 2.5rem !important;
-        padding-bottom: 2rem !important;
+        padding-top: 1.8rem !important;
+        padding-bottom: 3rem !important;
+        max-width: 1320px !important;
     }
 
     [data-testid="stHeader"] {
-        background-color: #FFFFFF !important;
+        background-color: rgba(248, 250, 252, 0.85) !important;
+        backdrop-filter: blur(8px);
     }
 
+    /* Seluruh teks utama berwarna hitam pekat agar tajam & formal */
     .main h1, .main h2, .main h3, .main h4, .main h5, .main h6,
     .main p, .main span, .main label, .main div, .main li,
     [data-testid="stMarkdownContainer"] p,
@@ -53,9 +63,10 @@ st.markdown(
         color: #000000 !important;
     }
 
-    /* Sidebar navy gelap dengan teks putih */
+    /* Sidebar Executive Navy */
     [data-testid="stSidebar"] {
-        background-color: #0F1E36 !important;
+        background: linear-gradient(180deg, #0B192C 0%, #10243E 100%) !important;
+        border-right: 1px solid #1E3A5F;
     }
     [data-testid="stSidebar"] h1,
     [data-testid="stSidebar"] h2,
@@ -67,26 +78,106 @@ st.markdown(
         color: #FFFFFF !important;
     }
 
+    /* Styling Radio Navigasi di Sidebar menjadi Tombol Menu Modern */
+    [data-testid="stSidebar"] [role="radiogroup"] {
+        gap: 8px;
+    }
+    [data-testid="stSidebar"] [role="radiogroup"] label {
+        background-color: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 10px;
+        padding: 10px 14px !important;
+        transition: all 0.2s ease;
+    }
+    [data-testid="stSidebar"] [role="radiogroup"] label:hover {
+        background-color: rgba(255, 255, 255, 0.12);
+        border-color: rgba(255, 255, 255, 0.25);
+    }
+
+    .sidebar-brand-box {
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 12px;
+        padding: 16px 16px;
+        margin-bottom: 12px;
+    }
     .sidebar-info-box {
-        background-color: #172A46;
-        border: 1px solid #263E63;
+        background-color: rgba(15, 39, 68, 0.9);
+        border: 1px solid #264873;
+        border-left: 4px solid #38BDF8;
         border-radius: 10px;
         padding: 14px 16px;
-        margin-top: 16px;
-        font-size: 0.9rem;
-        line-height: 1.5;
+        margin-top: 12px;
+        font-size: 0.86rem;
+        line-height: 1.55;
         color: #E2E8F0 !important;
     }
 
-    /* Area File Uploader terang dengan tulisan hitam */
+    /* Top Executive Banner */
+    .exec-banner {
+        background: linear-gradient(135deg, #FFFFFF 0%, #F1F5F9 100%);
+        border: 1px solid #CBD5E1;
+        border-left: 6px solid #0F1E36;
+        border-radius: 14px;
+        padding: 22px 26px;
+        margin-bottom: 20px;
+        box-shadow: 0 4px 14px rgba(15, 30, 54, 0.04);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+    }
+    .exec-badge {
+        display: inline-block;
+        background-color: #E0E7FF;
+        color: #1E3A8A !important;
+        font-size: 0.74rem;
+        font-weight: 700;
+        letter-spacing: 0.8px;
+        text-transform: uppercase;
+        padding: 4px 10px;
+        border-radius: 6px;
+        margin-bottom: 6px;
+    }
+    .exec-title {
+        font-size: 1.55rem;
+        font-weight: 800;
+        color: #000000 !important;
+        margin: 0;
+        line-height: 1.25;
+    }
+    .exec-subtitle {
+        font-size: 0.92rem;
+        color: #1E293B !important;
+        margin-top: 4px;
+        margin-bottom: 0;
+    }
+
+    /* Section Card Wrapper */
+    .section-header {
+        font-size: 1.15rem;
+        font-weight: 700;
+        color: #000000 !important;
+        margin-top: 8px;
+        margin-bottom: 12px;
+        padding-bottom: 8px;
+        border-bottom: 2px solid #E2E8F0;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+
+    /* Area File Uploader terang dengan aksen elegan */
     [data-testid="stFileUploader"] {
-        background-color: #F8FAFC !important;
-        border: 1.5px dashed #94A3B8 !important;
-        border-radius: 12px !important;
-        padding: 12px !important;
+        background-color: #FFFFFF !important;
+        border: 1.5px dashed #64748B !important;
+        border-radius: 14px !important;
+        padding: 16px !important;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
     }
     [data-testid="stFileUploader"] section {
-        background-color: #F8FAFC !important;
+        background-color: #FFFFFF !important;
     }
     [data-testid="stFileUploader"] section > div,
     [data-testid="stFileUploader"] small,
@@ -94,111 +185,232 @@ st.markdown(
         color: #000000 !important;
     }
     [data-testid="stFileUploader"] button {
-        background-color: #FFFFFF !important;
-        color: #000000 !important;
-        border: 1px solid #CBD5E1 !important;
+        background-color: #0F1E36 !important;
+        color: #FFFFFF !important;
+        border: none !important;
+        border-radius: 8px !important;
         font-weight: 600 !important;
+        padding: 6px 16px !important;
+    }
+    /* Chip file yang diunggah agar tetap terang & teks hitam */
+    [data-testid="stFileUploaderFile"] {
+        background-color: #F1F5F9 !important;
+        border: 1px solid #CBD5E1 !important;
+        border-radius: 8px !important;
+    }
+    [data-testid="stFileUploaderFileName"],
+    [data-testid="stFileUploaderFileData"] small {
+        color: #000000 !important;
     }
 
-    /* Kartu KPI Ringkasan Analisis */
+    /* Kartu KPI Eksekutif */
     .kpi-card {
         background-color: #FFFFFF;
         border: 1px solid #E2E8F0;
-        border-radius: 12px;
+        border-top: 4px solid #0F1E36;
+        border-radius: 14px;
         padding: 20px 22px;
-        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
+        transition: transform 0.15s ease, box-shadow 0.15s ease;
+        height: 100%;
+    }
+    .kpi-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 8px 20px rgba(15, 23, 42, 0.07);
+    }
+    .kpi-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
         margin-bottom: 10px;
     }
     .kpi-label {
-        font-size: 0.88rem;
-        font-weight: 600;
-        color: #1E293B !important;
-        margin-bottom: 8px;
+        font-size: 0.84rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: #334155 !important;
+    }
+    .kpi-icon {
+        background-color: #F1F5F9;
+        color: #0F1E36 !important;
+        font-size: 1rem;
+        padding: 5px 9px;
+        border-radius: 8px;
+        font-weight: 700;
     }
     .kpi-value {
-        font-size: 2rem;
-        font-weight: 700;
+        font-size: 1.95rem;
+        font-weight: 800;
         color: #000000 !important;
-        line-height: 1.2;
+        line-height: 1.15;
+        margin-bottom: 6px;
+    }
+    .kpi-foot {
+        font-size: 0.8rem;
+        color: #475569 !important;
+        font-weight: 500;
+    }
+
+    /* Metadata & Control Bar */
+    .control-panel {
+        background-color: #FFFFFF;
+        border: 1px solid #E2E8F0;
+        border-radius: 12px;
+        padding: 16px 20px;
+        margin-top: 12px;
+        margin-bottom: 14px;
+        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
+    }
+    .meta-pill {
+        display: inline-block;
+        background-color: #F1F5F9;
+        border: 1px solid #CBD5E1;
+        border-radius: 8px;
+        padding: 6px 12px;
+        font-size: 0.84rem;
+        font-weight: 600;
+        color: #000000 !important;
+        margin-right: 8px;
+        margin-bottom: 6px;
     }
 
     /* Kotak status menunggu file */
     .empty-state-box {
-        background-color: #F8FAFC;
+        background-color: #FFFFFF;
         border: 1px solid #CBD5E1;
-        border-radius: 12px;
-        padding: 28px 24px;
+        border-radius: 14px;
+        padding: 36px 28px;
         text-align: center;
-        margin-top: 16px;
-        color: #000000 !important;
+        margin-top: 18px;
+        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.03);
     }
 
-    /* Kartu rekomendasi Customer Treatment */
+    /* Kartu Strategi Customer Treatment */
     .treatment-card {
-        background-color: #F8FAFC;
-        border: 1px solid #CBD5E1;
-        border-left: 5px solid #1D4ED8;
-        border-radius: 10px;
-        padding: 18px 20px;
-        margin-bottom: 16px;
-        color: #000000 !important;
+        background-color: #FFFFFF;
+        border: 1px solid #E2E8F0;
+        border-left: 6px solid #1D4ED8;
+        border-radius: 14px;
+        padding: 22px 24px;
+        margin-bottom: 18px;
+        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
     }
-    .treatment-card h4 {
-        margin-top: 0;
-        margin-bottom: 8px;
+    .treatment-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-bottom: 12px;
+        padding-bottom: 10px;
+        border-bottom: 1px solid #E2E8F0;
+    }
+    .treatment-title {
+        font-size: 1.12rem;
+        font-weight: 800;
         color: #000000 !important;
+        margin: 0;
+    }
+    .treatment-badge {
+        font-size: 0.82rem;
         font-weight: 700;
+        padding: 5px 12px;
+        border-radius: 999px;
+        color: #000000 !important;
+        background-color: #F1F5F9;
+        border: 1px solid #CBD5E1;
+    }
+    .treatment-account-box {
+        background-color: #F8FAFC;
+        border: 1px solid #E2E8F0;
+        border-radius: 8px;
+        padding: 10px 14px;
+        font-size: 0.88rem;
+        margin-bottom: 12px;
+        color: #000000 !important;
     }
     .treatment-card p, .treatment-card li {
         color: #000000 !important;
-        font-size: 0.95rem;
-        line-height: 1.55;
+        font-size: 0.94rem;
+        line-height: 1.6;
     }
 
-    /* Tabel HTML terang dengan tulisan hitam */
+    /* Tabel HTML Corporate dengan tulisan hitam */
     table.custom-table {
         width: 100%;
-        border-collapse: collapse;
-        margin-top: 8px;
+        border-collapse: separate;
+        border-spacing: 0;
+        margin-top: 6px;
         margin-bottom: 16px;
-        font-size: 0.9rem;
+        font-size: 0.88rem;
         background-color: #FFFFFF;
         color: #000000;
+        border: 1px solid #CBD5E1;
+        border-radius: 10px;
+        overflow: hidden;
     }
     table.custom-table th {
-        background-color: #F1F5F9;
-        color: #000000 !important;
+        background-color: #0F1E36;
+        color: #FFFFFF !important;
         font-weight: 700;
         text-align: left;
-        padding: 10px 12px;
-        border: 1px solid #CBD5E1;
+        padding: 11px 14px;
+        border-bottom: 1px solid #1E3A5F;
+        letter-spacing: 0.3px;
     }
     table.custom-table td {
-        padding: 9px 12px;
-        border: 1px solid #E2E8F0;
+        padding: 10px 14px;
+        border-bottom: 1px solid #E2E8F0;
         color: #000000 !important;
         background-color: #FFFFFF;
+    }
+    table.custom-table tr:last-child td {
+        border-bottom: none;
     }
     table.custom-table tr:nth-child(even) td {
         background-color: #F8FAFC;
+    }
+    table.custom-table tr:hover td {
+        background-color: #EFF6FF;
     }
 
     /* Tombol download & aksi */
     .stDownloadButton button, .stButton button {
         background-color: #0F1E36 !important;
         color: #FFFFFF !important;
-        border-radius: 8px !important;
+        border-radius: 10px !important;
         border: none !important;
-        font-weight: 600 !important;
+        font-weight: 700 !important;
+        padding: 0.55rem 1.2rem !important;
+        box-shadow: 0 2px 6px rgba(15, 30, 54, 0.15) !important;
+    }
+    .stDownloadButton button:hover, .stButton button:hover {
+        background-color: #1E3A8A !important;
     }
     .stDownloadButton button p, .stButton button p {
         color: #FFFFFF !important;
     }
 
-    /* Input teks, date_input & selectbox */
-    input, select, textarea, [data-baseweb="select"] > div, [data-baseweb="input"] > div {
+    /* Input teks, date_input & selectbox agar tetap terang & teks hitam */
+    input, select, textarea,
+    [data-baseweb="select"] > div,
+    [data-baseweb="input"] > div,
+    [data-testid="stDateInput"] > div > div {
         color: #000000 !important;
         background-color: #FFFFFF !important;
+        border-color: #CBD5E1 !important;
+        border-radius: 8px !important;
+    }
+    [data-testid="stDateInput"] svg {
+        fill: #000000 !important;
+    }
+
+    /* Expander formal */
+    [data-testid="stExpander"] {
+        background-color: #FFFFFF !important;
+        border: 1px solid #CBD5E1 !important;
+        border-radius: 10px !important;
     }
     </style>
     """,
@@ -260,7 +472,7 @@ def parse_tanggal_py(val, tahun_default=None):
                 ts = pd.to_datetime(num, unit="D", origin="1899-12-30", errors="coerce")
                 return None if pd.isna(ts) else ts.to_pydatetime()
         for k, v in BULAN_ID.items():
-            s = re.sub(rf"\b{k}\b", v, s)
+            s = re.sub(rf"{k}", v, s)
         ts = pd.to_datetime(s, dayfirst=True, errors="coerce")
         dt = None if pd.isna(ts) else ts.to_pydatetime()
 
@@ -350,7 +562,7 @@ def ekstrak_baris_mentah(sheet_rows, tahun_default=None):
     return extracted
 
 @st.cache_data(show_spinner=False)
-def bersihkan_data_mentah_v6(file_bytes_list):
+def bersihkan_data_mentah_v7(file_bytes_list):
     all_records = []
     total_sheets = 0
 
@@ -395,7 +607,7 @@ def bersihkan_data_mentah_v6(file_bytes_list):
         s_str = str(r[0]).strip()
         if not s_str or s_str.lower() in ["nan", "none"]:
             continue
-        if re.search(r"\bTOTAL\b|SHIPPER", s_str.upper()):
+        if re.search(r"TOTAL|SHIPPER", s_str.upper()):
             continue
         t2.append((s_str, r[1], r[2], r[3], r[4]))
     n2 = len(t2)
@@ -452,22 +664,22 @@ def bersihkan_data_mentah_v6(file_bytes_list):
     })
 
     tabel_prep = pd.DataFrame({
-        "Tahap Preprocessing": [
+        "Tahap Data Preprocessing": [
             "1. Penggabungan Data Mentah",
-            "2. Penghapusan Baris Kosong & TOTAL",
-            "3. Penghapusan Transaksi BATAL",
+            "2. Penghapusan Baris Kosong & Rekapitulasi (TOTAL)",
+            "3. Penghapusan Transaksi Dibatalkan (BATAL)",
             "4. Standardisasi & Koreksi Tanggal Faktur",
-            "5. Filter Shipping Cost > 0",
+            "5. Penyaringan Nilai Shipping Cost > 0",
             "6. Standardisasi Nama Shipper & Deduplikasi",
         ],
-        "Jumlah Baris Data": [n1, n2, n3, n4, n5, n6],
-        "Shipper Unik": [u1, u2, u3, u4, u5, u6],
+        "Jumlah Baris": [f"{x:,}".replace(",", ".") for x in [n1, n2, n3, n4, n5, n6]],
+        "Shipper Unik": [f"{x:,}".replace(",", ".") for x in [u1, u2, u3, u4, u5, u6]],
     })
 
     return df_clean, tabel_prep, total_sheets
 
 @st.cache_data(show_spinner=False)
-def hitung_rfm_dan_clustering_v6(df_clean, tgl_acuan_date, total_sheets):
+def hitung_rfm_dan_clustering_v7(df_clean, tgl_acuan_date, total_sheets):
     tgl_acuan_ts = pd.Timestamp(tgl_acuan_date)
 
     df_rfm = df_clean.groupby("Shipper_Clean", as_index=False).agg(
@@ -521,46 +733,73 @@ def format_rupiah_singkat(nilai):
         return f"Rp {nilai / 1e6:,.1f} Jt".replace(",", "X").replace(".", ",").replace("X", ".")
     return f"Rp {nilai:,.0f}".replace(",", ".")
 
+def format_rupiah_penuh(nilai):
+    return f"Rp {nilai:,.0f}".replace(",", ".")
+
 def render_tabel_putih(df):
     html = df.to_html(index=False, classes="custom-table", border=0)
     st.markdown(f"<div style='overflow-x:auto;'>{html}</div>", unsafe_allow_html=True)
 
 # ==============================================================================
-# SIDEBAR NAVIGATION
+# SIDEBAR NAVIGATION (EXECUTIVE CORPORATE SIDEBAR)
 # ==============================================================================
 with st.sidebar:
-    st.markdown("## 🚚 PT. XYZ")
     st.markdown(
-        "<p style='font-size:0.8rem; letter-spacing:1.2px; color:#94A3B8 !important; margin-top:-10px;'>CUSTOMER INTELLIGENCE</p>",
+        """
+        <div class="sidebar-brand-box">
+            <div style="font-size:1.35rem; font-weight:800; letter-spacing:0.4px; color:#FFFFFF !important;">🚢 PT. XYZ</div>
+            <div style="font-size:0.74rem; font-weight:700; letter-spacing:1.5px; color:#38BDF8 !important; margin-top:3px;">CUSTOMER INTELLIGENCE</div>
+        </div>
+        """,
         unsafe_allow_html=True,
     )
-    st.markdown("---")
     st.markdown(
-        "<p style='font-size:0.78rem; font-weight:700; letter-spacing:1px; color:#CBD5E1 !important;'>WORKSPACE</p>",
+        "<p style='font-size:0.73rem; font-weight:700; letter-spacing:1.2px; color:#94A3B8 !important; margin-bottom:6px;'>NAVIGASI WORKSPACE</p>",
         unsafe_allow_html=True,
     )
     menu = st.radio(
         "Pilih Halaman",
-        ["Ringkasan", "Segmentasi Pelanggan", "Customer Treatment"],
+        ["📊  Ringkasan Eksekutif", "🧩  Segmentasi Pelanggan", "🎯  Customer Treatment"],
         label_visibility="collapsed",
     )
     st.markdown("---")
     st.markdown(
         """
         <div class="sidebar-info-box">
-            Unggah file Excel transaksi mentah PT XYZ untuk menjalankan pembersihan data otomatis, perhitungan RFM, segmentasi K-Means, dan rekomendasi <i>customer treatment</i>.
+            <div style="font-weight:700; color:#FFFFFF !important; margin-bottom:4px;">Panduan Penggunaan</div>
+            Unggah buku penjualan mentah PT. XYZ untuk menjalankan pembersihan data otomatis, perhitungan model <b>RFM</b>, klasterisasi <b>K-Means</b>, serta penyusunan strategi <i>customer treatment</i>.
         </div>
         """,
         unsafe_allow_html=True,
     )
 
 # ==============================================================================
+# TOP EXECUTIVE HEADER BANNER
+# ==============================================================================
+st.markdown(
+    """
+    <div class="exec-banner">
+        <div>
+            <div class="exec-badge">Corporate Analytics & CRM Dashboard</div>
+            <h1 class="exec-title">Customer Segmentation & Treatment Intelligence</h1>
+            <p class="exec-subtitle">Sistem Otomatisasi Preprocessing Data Transaksi, Pemodelan RFM, dan Segmentasi K-Means PT. XYZ</p>
+        </div>
+        <div style="text-align:right;">
+            <div style="font-size:0.78rem; font-weight:700; color:#475569 !important; text-transform:uppercase; letter-spacing:0.6px;">Metode Analisis</div>
+            <div style="font-size:0.95rem; font-weight:700; color:#0F1E36 !important;">RFM Model • Min-Max • K-Means (k=3)</div>
+        </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+# ==============================================================================
 # AREA UTAMA: UPLOAD DATA TRANSAKSI MENTAH
 # ==============================================================================
-st.markdown("## Upload Data Transaksi")
+st.markdown('<div class="section-header">1. Sumber Data Transaksi & Parameter Analisis</div>', unsafe_allow_html=True)
 
 uploaded_files = st.file_uploader(
-    "Pilih file Excel mentah atau CSV (dapat mengunggah 1 atau beberapa file sekaligus)",
+    "Unggah buku penjualan mentah PT. XYZ (format .xlsx, .xls, atau .csv — mendukung multi-file sekaligus)",
     type=["xlsx", "xlsm", "xls", "csv"],
     accept_multiple_files=True,
 )
@@ -569,10 +808,11 @@ if not uploaded_files:
     st.markdown(
         """
         <div class="empty-state-box">
-            <h3 style="margin-top:0;">Belum Ada File Data Transaksi yang Diunggah</h3>
-            <p style="margin-bottom:0;">
-                Silakan unggah file Excel laporan penjualan mentah (format <b>.xlsx</b>, <b>.xls</b>, atau <b>.csv</b>) pada kotak di atas.<br>
-                Sistem akan otomatis melakukan <b>Data Preprocessing</b>, membangun <b>Model RFM</b>, menghasilkan <b>Cluster Pelanggan</b>, dan menyusun rekomendasi <b>Customer Treatment</b>.
+            <div style="font-size:2.2rem; margin-bottom:8px;">📂</div>
+            <h3 style="margin-top:0; margin-bottom:8px; font-weight:800;">Menunggu Unggahan Buku Penjualan</h3>
+            <p style="margin-bottom:0; max-width:680px; margin-left:auto; margin-right:auto; color:#334155 !important;">
+                Silakan pilih satu atau beberapa file laporan transaksi mentah pada area di atas.<br>
+                Sistem akan menjalankan <b>6 tahap pembersihan data</b>, membangun matriks <b>Recency–Frequency–Monetary (RFM)</b>, dan memetakan pelanggan ke dalam segmen strategis.
             </p>
         </div>
         """,
@@ -581,61 +821,65 @@ if not uploaded_files:
     st.stop()
 
 try:
-    with st.spinner("Sedang membersihkan data mentah dan membaca transaksi..."):
+    with st.spinner("Memproses buku penjualan mentah, membersihkan anomali, dan menghitung matriks RFM..."):
         file_payload = [(f.name, f.getvalue()) for f in uploaded_files]
-        df_clean, tabel_prep, total_sheets = bersihkan_data_mentah_v6(file_payload)
+        df_clean, tabel_prep, total_sheets = bersihkan_data_mentah_v7(file_payload)
         nama_dataset = ", ".join([f.name for f in uploaded_files])
 except Exception as e:
     st.error(f"Gagal memproses file mentah: {e}")
     st.stop()
 
-st.markdown(
-    f"<div style='background-color:#ECFDF5; border:1px solid #6EE7B7; border-radius:8px; padding:10px 14px; color:#000000; margin-top:8px;'>"
-    f"<b>Berhasil diproses:</b> {total_sheets} sheet menjadi <b>{len(df_clean):,}</b> transaksi valid dari <b>{df_clean['Shipper_Clean'].nunique()}</b> shipper unik."
-    f"</div>".replace(",", "."),
-    unsafe_allow_html=True,
-)
-
-# Pengaturan Tanggal Acuan RFM yang fleksibel & bisa diedit pengguna
-col_tgl1, col_tgl2 = st.columns([1, 2])
+# Panel Kontrol Parameter RFM & Status Data
+st.markdown('<div class="control-panel">', unsafe_allow_html=True)
+col_tgl1, col_tgl2 = st.columns([1.1, 2.4])
 with col_tgl1:
     default_tgl_acuan = df_clean["Tgl_Clean"].max().date()
     tgl_acuan_input = st.date_input(
-        "Tanggal Acuan Perhitungan RFM (dapat diedit):",
+        "Tanggal Acuan Perhitungan RFM (Fleksibel):",
         value=default_tgl_acuan,
         format="DD/MM/YYYY",
-        help="Ubah tanggal acuan ini untuk menghitung ulang nilai Recency (selisih hari dari transaksi terakhir ke tanggal acuan) dan pembaruan K-Means secara otomatis.",
+        help="Ubah tanggal acuan ini untuk menghitung ulang nilai Recency (selisih hari transaksi terakhir terhadap tanggal acuan) secara real-time.",
     )
 
-df_rfm, meta = hitung_rfm_dan_clustering_v6(df_clean, tgl_acuan_input, total_sheets)
+df_rfm, meta = hitung_rfm_dan_clustering_v7(df_clean, tgl_acuan_input, total_sheets)
 
 with col_tgl2:
     st.markdown(
-        f"<div style='padding-top:30px; color:#000000; font-size:0.93rem;'>"
-        f"<b>Dataset:</b> {nama_dataset}<br>"
-        f"<b>Tanggal acuan RFM aktif:</b> {meta['tgl_acuan']} &nbsp;|&nbsp; <b>Silhouette Score:</b> {meta['silhouette']:.4f}"
-        f"</div>",
+        f"""
+        <div style="padding-top:4px;">
+            <div style="font-size:0.82rem; font-weight:700; color:#334155 !important; margin-bottom:8px; text-transform:uppercase; letter-spacing:0.4px;">Status Pemrosesan & Kualitas Klaster</div>
+            <span class="meta-pill">✅ {meta['total_sheets']} Sheet Terbaca</span>
+            <span class="meta-pill">🧾 {meta['total_transaksi_valid']:,} Transaksi Valid</span>
+            <span class="meta-pill">🏢 {meta['total_shipper']} Shipper Unik</span>
+            <span class="meta-pill">📅 Acuan RFM: {meta['tgl_acuan']}</span>
+            <span class="meta-pill">📐 Silhouette Score: {meta['silhouette']:.4f}</span>
+            <div style="font-size:0.82rem; color:#475569 !important; margin-top:6px;"><b>File aktif:</b> {nama_dataset}</div>
+        </div>
+        """.replace(",", "."),
         unsafe_allow_html=True,
     )
+st.markdown("</div>", unsafe_allow_html=True)
 
-with st.expander("Lihat Rekapitulasi Data Preprocessing (Data Mentah -> Siap RFM)", expanded=False):
+with st.expander("📋 Audit Trail: Rekapitulasi 6 Tahap Data Preprocessing (Data Mentah → Siap RFM)", expanded=False):
     render_tabel_putih(tabel_prep)
 
-st.markdown("---")
-
 # ==============================================================================
-# HALAMAN 1: RINGKASAN
+# HALAMAN 1: RINGKASAN EKSEKUTIF
 # ==============================================================================
-if menu == "Ringkasan":
-    st.markdown("## Ringkasan Analisis")
+if menu == "📊  Ringkasan Eksekutif":
+    st.markdown('<div class="section-header">2. Ringkasan Kinerja Pelanggan & Kontribusi Segmen</div>', unsafe_allow_html=True)
 
     c1, c2, c3, c4 = st.columns(4)
     with c1:
         st.markdown(
             f"""
-            <div class="kpi-card">
-                <div class="kpi-label">Total pelanggan</div>
+            <div class="kpi-card" style="border-top-color:#0F1E36;">
+                <div class="kpi-top">
+                    <span class="kpi-label">Total Pelanggan</span>
+                    <span class="kpi-icon">🏢</span>
+                </div>
                 <div class="kpi-value">{meta['total_shipper']:,}</div>
+                <div class="kpi-foot">Shipper unik terverifikasi</div>
             </div>
             """.replace(",", "."),
             unsafe_allow_html=True,
@@ -643,9 +887,13 @@ if menu == "Ringkasan":
     with c2:
         st.markdown(
             f"""
-            <div class="kpi-card">
-                <div class="kpi-label">Total transaksi valid</div>
+            <div class="kpi-card" style="border-top-color:#2563EB;">
+                <div class="kpi-top">
+                    <span class="kpi-label">Transaksi Valid</span>
+                    <span class="kpi-icon">🧾</span>
+                </div>
                 <div class="kpi-value">{meta['total_transaksi_valid']:,}</div>
+                <div class="kpi-foot">Faktur bersih setelah deduplikasi</div>
             </div>
             """.replace(",", "."),
             unsafe_allow_html=True,
@@ -653,9 +901,13 @@ if menu == "Ringkasan":
     with c3:
         st.markdown(
             f"""
-            <div class="kpi-card">
-                <div class="kpi-label">Total shipping cost</div>
+            <div class="kpi-card" style="border-top-color:#059669;">
+                <div class="kpi-top">
+                    <span class="kpi-label">Total Shipping Cost</span>
+                    <span class="kpi-icon">💰</span>
+                </div>
                 <div class="kpi-value">{format_rupiah_singkat(meta['total_monetary'])}</div>
+                <div class="kpi-foot">{format_rupiah_penuh(meta['total_monetary'])}</div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -663,9 +915,13 @@ if menu == "Ringkasan":
     with c4:
         st.markdown(
             f"""
-            <div class="kpi-card">
-                <div class="kpi-label">Jumlah segmen</div>
-                <div class="kpi-value">{meta['jumlah_segmen']}</div>
+            <div class="kpi-card" style="border-top-color:#D97706;">
+                <div class="kpi-top">
+                    <span class="kpi-label">Segmen Terbentuk</span>
+                    <span class="kpi-icon">🎯</span>
+                </div>
+                <div class="kpi-value">{meta['jumlah_segmen']} Cluster</div>
+                <div class="kpi-foot">Silhouette Score: {meta['silhouette']:.4f}</div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -682,41 +938,44 @@ if menu == "Ringkasan":
         .reset_index()
         .sort_values("Cluster")
     )
+    ringkasan_cluster["Label_Lengkap"] = ringkasan_cluster["Cluster"] + " (" + ringkasan_cluster["Kategori_Segmen"] + ")"
 
     color_map = {
-        "Cluster 1": "#2563EB",
-        "Cluster 2": "#F97316",
-        "Cluster 3": "#10B981",
+        "Cluster 1": "#1D4ED8",
+        "Cluster 2": "#EA580C",
+        "Cluster 3": "#059669",
     }
 
     col_left, col_right = st.columns(2)
 
     with col_left:
-        st.markdown("### Distribusi pelanggan")
+        st.markdown("#### Proporsi Jumlah Pelanggan per Segmen")
         fig_pie = px.pie(
             ringkasan_cluster,
             names="Cluster",
             values="Jumlah_Pelanggan",
             color="Cluster",
             color_discrete_map=color_map,
-            hole=0.45,
+            hole=0.52,
         )
         fig_pie.update_traces(
             textposition="inside",
             textinfo="percent+label",
-            textfont=dict(color="#000000", size=13),
+            textfont=dict(color="#FFFFFF", size=13, family="Plus Jakarta Sans"),
+            marker=dict(line=dict(color="#FFFFFF", width=2)),
         )
         fig_pie.update_layout(
             paper_bgcolor="#FFFFFF",
             plot_bgcolor="#FFFFFF",
-            font=dict(color="#000000", size=13),
-            legend=dict(font=dict(color="#000000")),
-            margin=dict(t=20, b=20, l=20, r=20),
+            font=dict(color="#000000", size=13, family="Plus Jakarta Sans"),
+            legend=dict(orientation="h", yanchor="bottom", y=-0.15, xanchor="center", x=0.5, font=dict(color="#000000")),
+            margin=dict(t=20, b=40, l=20, r=20),
+            annotations=[dict(text=f"<b>{meta['total_shipper']}</b><br>Shipper", x=0.5, y=0.5, font_size=15, font_color="#000000", showarrow=False)],
         )
         st.plotly_chart(fig_pie, use_container_width=True)
 
     with col_right:
-        st.markdown("### Jumlah pelanggan per cluster")
+        st.markdown("#### Perbandingan Jumlah Pelanggan per Cluster")
         fig_bar = px.bar(
             ringkasan_cluster,
             x="Cluster",
@@ -727,61 +986,74 @@ if menu == "Ringkasan":
         )
         fig_bar.update_traces(
             textposition="outside",
-            textfont=dict(color="#000000", size=13),
+            textfont=dict(color="#000000", size=13, family="Plus Jakarta Sans"),
+            width=0.48,
         )
         fig_bar.update_layout(
             paper_bgcolor="#FFFFFF",
             plot_bgcolor="#FFFFFF",
-            font=dict(color="#000000", size=13),
+            font=dict(color="#000000", size=13, family="Plus Jakarta Sans"),
             showlegend=False,
             xaxis=dict(
-                title=dict(text="Cluster", font=dict(color="#000000")),
-                tickfont=dict(color="#000000"),
-                gridcolor="#E2E8F0",
+                title=dict(text="Segmen Cluster", font=dict(color="#000000", size=13)),
+                tickfont=dict(color="#000000", size=12),
+                showgrid=False,
             ),
             yaxis=dict(
-                title=dict(text="Jumlah Pelanggan", font=dict(color="#000000")),
-                tickfont=dict(color="#000000"),
+                title=dict(text="Jumlah Pelanggan (Shipper)", font=dict(color="#000000", size=13)),
+                tickfont=dict(color="#000000", size=12),
                 gridcolor="#E2E8F0",
+                range=[0, ringkasan_cluster["Jumlah_Pelanggan"].max() * 1.18],
             ),
-            margin=dict(t=30, b=20, l=20, r=20),
+            margin=dict(t=25, b=30, l=20, r=20),
         )
         st.plotly_chart(fig_bar, use_container_width=True)
 
-    st.markdown("### Kontribusi pendapatan (Shipping Cost) per cluster")
+    st.markdown("#### Kontribusi Pendapatan (Shipping Cost) per Segmen")
     ringkasan_cluster["Pendapatan_Miliar"] = ringkasan_cluster["Total_Pendapatan"] / 1e9
+    ringkasan_cluster["Persen_Pendapatan"] = ringkasan_cluster["Total_Pendapatan"] / ringkasan_cluster["Total_Pendapatan"].sum() * 100
+    ringkasan_cluster["Label_Bar"] = ringkasan_cluster.apply(
+        lambda r: f"Rp {r['Pendapatan_Miliar']:.2f} M ({r['Persen_Pendapatan']:.1f}%)", axis=1
+    )
+
     fig_rev = px.bar(
         ringkasan_cluster,
         x="Cluster",
         y="Pendapatan_Miliar",
         color="Cluster",
         color_discrete_map=color_map,
-        text=ringkasan_cluster["Pendapatan_Miliar"].apply(lambda v: f"Rp {v:.2f} M"),
+        text="Label_Bar",
     )
-    fig_rev.update_traces(textposition="outside", textfont=dict(color="#000000", size=13))
+    fig_rev.update_traces(
+        textposition="outside",
+        textfont=dict(color="#000000", size=13, family="Plus Jakarta Sans"),
+        width=0.45,
+    )
     fig_rev.update_layout(
         paper_bgcolor="#FFFFFF",
         plot_bgcolor="#FFFFFF",
-        font=dict(color="#000000", size=13),
+        font=dict(color="#000000", size=13, family="Plus Jakarta Sans"),
         showlegend=False,
         xaxis=dict(
-            title=dict(text="Cluster", font=dict(color="#000000")),
-            tickfont=dict(color="#000000"),
+            title=dict(text="Segmen Cluster", font=dict(color="#000000", size=13)),
+            tickfont=dict(color="#000000", size=12),
+            showgrid=False,
         ),
         yaxis=dict(
-            title=dict(text="Total Pendapatan (Miliar Rp)", font=dict(color="#000000")),
-            tickfont=dict(color="#000000"),
+            title=dict(text="Total Pendapatan (Miliar Rupiah)", font=dict(color="#000000", size=13)),
+            tickfont=dict(color="#000000", size=12),
             gridcolor="#E2E8F0",
+            range=[0, ringkasan_cluster["Pendapatan_Miliar"].max() * 1.2],
         ),
-        margin=dict(t=30, b=20, l=20, r=20),
+        margin=dict(t=25, b=30, l=20, r=20),
     )
     st.plotly_chart(fig_rev, use_container_width=True)
 
 # ==============================================================================
 # HALAMAN 2: SEGMENTASI PELANGGAN
 # ==============================================================================
-elif menu == "Segmentasi Pelanggan":
-    st.markdown("## Segmentasi Pelanggan (Model RFM & K-Means)")
+elif menu == "🧩  Segmentasi Pelanggan":
+    st.markdown('<div class="section-header">2. Profil Karakteristik & Hasil Segmentasi Pelanggan</div>', unsafe_allow_html=True)
 
     profil_cluster = (
         df_rfm.groupby(["Cluster", "Kategori_Segmen"])
@@ -798,25 +1070,36 @@ elif menu == "Segmentasi Pelanggan":
     profil_cluster["Proporsi_Pendapatan (%)"] = (
         profil_cluster["Total_Monetary_Rp"] / profil_cluster["Total_Monetary_Rp"].sum() * 100
     ).round(2)
-    profil_cluster[["Rata_Rata_Recency_Hari", "Rata_Rata_Frequency"]] = profil_cluster[
-        ["Rata_Rata_Recency_Hari", "Rata_Rata_Frequency"]
-    ].round(2)
-    profil_cluster[["Rata_Rata_Monetary_Rp", "Total_Monetary_Rp"]] = profil_cluster[
-        ["Rata_Rata_Monetary_Rp", "Total_Monetary_Rp"]
-    ].round(0)
 
-    st.markdown("### Profil Karakteristik Setiap Cluster")
-    render_tabel_putih(profil_cluster)
+    profil_tampil = profil_cluster.copy()
+    profil_tampil["Rata_Rata_Recency_Hari"] = profil_tampil["Rata_Rata_Recency_Hari"].map(lambda x: f"{x:,.2f} hari".replace(",", "."))
+    profil_tampil["Rata_Rata_Frequency"] = profil_tampil["Rata_Rata_Frequency"].map(lambda x: f"{x:,.2f}x".replace(",", "."))
+    profil_tampil["Rata_Rata_Monetary_Rp"] = profil_tampil["Rata_Rata_Monetary_Rp"].map(format_rupiah_penuh)
+    profil_tampil["Total_Monetary_Rp"] = profil_tampil["Total_Monetary_Rp"].map(format_rupiah_penuh)
+    profil_tampil["Proporsi_Pendapatan (%)"] = profil_tampil["Proporsi_Pendapatan (%)"].map(lambda x: f"{x:.2f}%")
+    profil_tampil.columns = [
+        "Cluster",
+        "Kategori Segmen",
+        "Jumlah Shipper",
+        "Rata-Rata Recency",
+        "Rata-Rata Frequency",
+        "Rata-Rata Monetary",
+        "Total Monetary",
+        "Kontribusi Omzet",
+    ]
 
-    st.markdown("### Daftar Hasil Segmentasi Seluruh Pelanggan (Shipper)")
+    st.markdown("#### Ringkasan Profil Pusat Klaster (Centroid Karakteristik)")
+    render_tabel_putih(profil_tampil)
+
+    st.markdown("#### Direktori Hasil Segmentasi Seluruh Shipper")
     col_f1, col_f2 = st.columns([1, 2])
     with col_f1:
         pilih_cluster = st.selectbox(
-            "Filter berdasarkan Cluster:",
+            "Filter Segmen Cluster:",
             ["Semua Cluster"] + sorted(df_rfm["Cluster"].unique().tolist()),
         )
     with col_f2:
-        cari_nama = st.text_input("Cari nama Shipper:", placeholder="Ketik nama pelanggan...")
+        cari_nama = st.text_input("Pencarian Nama Pelanggan (Shipper):", placeholder="Masukkan nama perusahaan atau kata kunci...")
 
     df_tampil = df_rfm.copy()
     if pilih_cluster != "Semua Cluster":
@@ -824,11 +1107,22 @@ elif menu == "Segmentasi Pelanggan":
     if cari_nama.strip():
         df_tampil = df_tampil[df_tampil["Shipper_Clean"].str.contains(cari_nama.strip().upper(), na=False)]
 
-    df_tampil_fmt = df_tampil.copy()
-    df_tampil_fmt["Tgl_Terakhir"] = df_tampil_fmt["Tgl_Terakhir"].dt.strftime("%d-%m-%Y")
-    df_tampil_fmt[["R_norm", "F_norm", "M_norm"]] = df_tampil_fmt[["R_norm", "F_norm", "M_norm"]].round(4)
+    df_tampil_fmt = pd.DataFrame({
+        "Nama Shipper": df_tampil["Shipper_Clean"],
+        "Transaksi Terakhir": df_tampil["Tgl_Terakhir"].dt.strftime("%d-%m-%Y"),
+        "Recency (Hari)": df_tampil["Recency"],
+        "Frequency": df_tampil["Frequency"],
+        "Monetary (Rp)": df_tampil["Monetary"].map(format_rupiah_penuh),
+        "R (Norm)": df_tampil["R_norm"].round(4),
+        "F (Norm)": df_tampil["F_norm"].round(4),
+        "M (Norm)": df_tampil["M_norm"].round(4),
+        "Cluster": df_tampil["Cluster"],
+        "Kategori Segmen": df_tampil["Kategori_Segmen"],
+    })
+    render_tabel_putih(df_tampil_fmt)
 
-    kolom_tabel = [
+    # Ekspor Excel Multi-Sheet Profesional
+    kolom_export = [
         "Shipper_Clean",
         "Tgl_Terakhir",
         "Recency",
@@ -840,35 +1134,35 @@ elif menu == "Segmentasi Pelanggan":
         "Cluster",
         "Kategori_Segmen",
     ]
-    render_tabel_putih(df_tampil_fmt[kolom_tabel])
-
     buffer_excel = io.BytesIO()
     df_export = df_rfm.copy()
     df_export["Tgl_Terakhir"] = df_export["Tgl_Terakhir"].dt.strftime("%d-%m-%Y")
     with pd.ExcelWriter(buffer_excel, engine="openpyxl") as writer:
         tabel_prep.to_excel(writer, sheet_name="1_Data_Preprocessing", index=False)
         profil_cluster.to_excel(writer, sheet_name="2_Profil_Cluster", index=False)
-        df_export[kolom_tabel].to_excel(writer, sheet_name="3_Hasil_Segmentasi_RFM", index=False)
+        df_export[kolom_export].to_excel(writer, sheet_name="3_Hasil_Segmentasi_RFM", index=False)
 
     st.download_button(
-        label="Download Hasil Lengkap Preprocessing & Segmentasi (.xlsx)",
+        label="📥 Unduh Laporan Lengkap Preprocessing & Segmentasi (.xlsx)",
         data=buffer_excel.getvalue(),
-        file_name=f"Hasil_Segmentasi_RFM_{meta['tgl_acuan']}.xlsx",
+        file_name=f"Laporan_Segmentasi_RFM_PT_XYZ_{meta['tgl_acuan']}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
 
 # ==============================================================================
 # HALAMAN 3: CUSTOMER TREATMENT
 # ==============================================================================
-elif menu == "Customer Treatment":
-    st.markdown("## Rekomendasi Strategi Customer Treatment PT XYZ")
+elif menu == "🎯  Customer Treatment":
+    st.markdown('<div class="section-header">2. Rekomendasi Strategi Customer Treatment PT. XYZ</div>', unsafe_allow_html=True)
     st.markdown(
-        "Rekomendasi berikut disusun berdasarkan pola transaksi (Recency, Frequency, Monetary) serta kondisi operasional pengiriman kontainer 20' dan 40' di PT XYZ."
+        "Strategi penanganan pelanggan berikut dirumuskan berdasarkan karakteristik perilaku transaksi (**Recency, Frequency, Monetary**) serta kapasitas operasional pengiriman kontainer 20' dan 40' di PT. XYZ."
     )
 
     stat_c = df_rfm.groupby("Cluster").agg(
         jml=("Shipper_Clean", "count"),
         omzet=("Monetary", "sum"),
+        avg_r=("Recency", "mean"),
+        avg_f=("Frequency", "mean"),
     )
     total_omzet = df_rfm["Monetary"].sum()
 
@@ -876,25 +1170,30 @@ elif menu == "Customer Treatment":
         if kode in stat_c.index:
             jml = int(stat_c.loc[kode, "jml"])
             pct = (stat_c.loc[kode, "omzet"] / total_omzet * 100) if total_omzet > 0 else 0
+            avg_r = stat_c.loc[kode, "avg_r"]
+            avg_f = stat_c.loc[kode, "avg_f"]
             daftar_top = ", ".join(df_rfm[df_rfm["Cluster"] == kode]["Shipper_Clean"].head(5).tolist())
-            return jml, pct, daftar_top
-        return 0, 0.0, "-"
+            return jml, pct, avg_r, avg_f, daftar_top
+        return 0, 0.0, 0.0, 0.0, "-"
 
-    j1, p1, top1 = info_segmen("Cluster 1")
-    j2, p2, top2 = info_segmen("Cluster 2")
-    j3, p3, top3 = info_segmen("Cluster 3")
+    j1, p1, r1, f1, top1 = info_segmen("Cluster 1")
+    j2, p2, r2, f2, top2 = info_segmen("Cluster 2")
+    j3, p3, r3, f3, top3 = info_segmen("Cluster 3")
 
     st.markdown(
         f"""
-        <div class="treatment-card" style="border-left-color: #2563EB;">
-            <h4>Cluster 1 — Pelanggan Utama ({j1} Shipper • {p1:.2f}% Pendapatan)</h4>
-            <p><b>Contoh Akun:</b> {top1}</p>
-            <p><b>Fokus Utama:</b> Menjaga kepuasan penuh agar tidak berpindah ke kompetitor.</p>
+        <div class="treatment-card" style="border-left-color: #1D4ED8;">
+            <div class="treatment-header">
+                <h4 class="treatment-title">Cluster 1 — Pelanggan Utama (Key Accounts)</h4>
+                <span class="treatment-badge" style="background-color:#DBEAFE; border-color:#93C5FD;">{j1} Shipper • {p1:.2f}% Kontribusi Omzet • Rata-rata Recency {r1:.1f} Hari</span>
+            </div>
+            <div class="treatment-account-box"><b>Akun Prioritas Teratas:</b> {top1}</div>
+            <p><b>Sasaran Strategis:</b> Mempertahankan tingkat retensi maksimal (<i>zero churn</i>) serta melindungi pangsa pengiriman utama dari kompetitor.</p>
             <ul>
-                <li>Menyiapkan petugas khusus (<i>Key Account Manager</i>) yang siaga membantu kendala pengiriman kapan saja.</li>
-                <li>Memprioritaskan ketersediaan armada truk serta stok kontainer ukuran 20 <i>feet</i> maupun 40 <i>feet</i>, terutama saat jadwal padat (Mei, Juli, dan Desember).</li>
-                <li>Menjaga ketepatan waktu kedatangan truk di pabrik (sebelum pukul 07.00 WIB) serta mempercepat pengurusan dokumen kepabeanan (SPPB/E-COO).</li>
-                <li>Menawarkan kontrak tarif tahunan dan kemudahan pencatatan tagihan bulanan yang rapi.</li>
+                <li><b>Dedicated Key Account Management:</b> Menugaskan <i>Account Executive</i> khusus yang responsif menangani koordinasi jadwal maupun kendala operasional kapan saja.</li>
+                <li><b>Prioritas Alokasi Armada & Kontainer:</b> Menjamin ketersediaan unit truk serta stok kontainer ukuran 20 <i>feet</i> dan 40 <i>feet</i>, khususnya pada puncak musim pengiriman (Mei, Juli, dan Desember).</li>
+                <li><b>Service Level Agreement (SLA) Ketat:</b> Memastikan ketepatan waktu kedatangan armada di lokasi muat pabrik sebelum pukul 07.00 WIB serta percepatan penyelesaian dokumen kepabeanan (SPPB/E-COO).</li>
+                <li><b>Skema Kontrak & Administrasi Korporat:</b> Menawarkan perjanjian tarif tahunan yang kompetitif disertai rekonsiliasi tagihan bulanan yang terstruktur.</li>
             </ul>
         </div>
         """,
@@ -903,15 +1202,18 @@ elif menu == "Customer Treatment":
 
     st.markdown(
         f"""
-        <div class="treatment-card" style="border-left-color: #F97316;">
-            <h4>Cluster 2 — Pelanggan Aktif Reguler ({j2} Shipper • {p2:.2f}% Pendapatan)</h4>
-            <p><b>Contoh Akun Teratas:</b> {top2}</p>
-            <p><b>Fokus Utama:</b> Meningkatkan frekuensi pengiriman dan memperluas penggunaan jenis layanan.</p>
+        <div class="treatment-card" style="border-left-color: #EA580C;">
+            <div class="treatment-header">
+                <h4 class="treatment-title">Cluster 2 — Pelanggan Aktif Reguler (Growth Accounts)</h4>
+                <span class="treatment-badge" style="background-color:#FFEDD5; border-color:#FDBA74;">{j2} Shipper • {p2:.2f}% Kontribusi Omzet • Rata-rata Recency {r2:.1f} Hari</span>
+            </div>
+            <div class="treatment-account-box"><b>Akun Potensial Teratas:</b> {top2}</div>
+            <p><b>Sasaran Strategis:</b> Meningkatkan frekuensi pengiriman serta memperluas adopsi layanan terpadu (<i>up-selling</i> & <i>cross-selling</i>).</p>
             <ul>
-                <li>Memberikan potongan harga bertahap bagi pelanggan yang rutin menambah jumlah pengiriman setiap tiga bulan.</li>
-                <li>Menawarkan paket layanan terpadu (<i>bundling</i>) antara jasa angkutan truk dengan pengurusan dokumen ekspor-impor bagi pelanggan yang baru memakai jasa truk saja.</li>
-                <li>Mengajak pelanggan yang baru memakai layanan impor untuk turut menggunakan layanan ekspor atau rute kontainer balikan.</li>
-                <li>Melakukan komunikasi rutin setiap 30 hari sekali menjelang bulan-bulan sibuk.</li>
+                <li><b>Insentif Volume Triwulanan:</b> Memberikan skema rabat atau potongan tarif berjenjang bagi pelanggan yang meningkatkan jumlah pengiriman setiap kuartal.</li>
+                <li><b>Penawaran Paket Bundling Terpadu:</b> Mengintegrasikan layanan angkutan <i>trucking</i> dengan jasa pengurusan kepabeanan (PPJK) bagi pelanggan yang baru menggunakan layanan transportasi saja.</li>
+                <li><b>Optimalisasi Rute Ekspor–Impor:</b> Mendorong pelanggan pengguna jasa impor untuk memanfaatkan layanan ekspor maupun skema kontainer balikan.</li>
+                <li><b>Evaluasi Akun Berkala:</b> Melakukan komunikasi proaktif setiap 30 hari menjelang periode kenaikan permintaan industri.</li>
             </ul>
         </div>
         """,
@@ -920,14 +1222,17 @@ elif menu == "Customer Treatment":
 
     st.markdown(
         f"""
-        <div class="treatment-card" style="border-left-color: #10B981;">
-            <h4>Cluster 3 — Pelanggan Pasif / Berisiko ({j3} Shipper • {p3:.2f}% Pendapatan)</h4>
-            <p><b>Contoh Akun Historis Tinggi:</b> {top3}</p>
-            <p><b>Fokus Utama:</b> Mengajak pelanggan lama kembali bertransaksi dengan cara yang hemat biaya.</p>
+        <div class="treatment-card" style="border-left-color: #059669;">
+            <div class="treatment-header">
+                <h4 class="treatment-title">Cluster 3 — Pelanggan Pasif / Berisiko (Win-Back Accounts)</h4>
+                <span class="treatment-badge" style="background-color:#D1FAE5; border-color:#6EE7B7;">{j3} Shipper • {p3:.2f}% Kontribusi Omzet • Rata-rata Recency {r3:.1f} Hari</span>
+            </div>
+            <div class="treatment-account-box"><b>Akun Historis Bernilai Tinggi:</b> {top3}</div>
+            <p><b>Sasaran Strategis:</b> Mengaktifkan kembali pelanggan lama melalui pendekatan pemasaran yang efisien dan terukur.</p>
             <ul>
-                <li>Mengirimkan penawaran harga promo melalui WhatsApp atau email resmi dengan memanfaatkan rute balik truk yang sedang kosong di koridor Surabaya–Sidoarjo–Gresik–Mojokerto–Pasuruan.</li>
-                <li>Menghubungi 10 hingga 15 mantan pelanggan dengan nilai transaksi historis tertinggi untuk menanyakan kendala harga, jadwal armada, atau kebutuhan musiman.</li>
-                <li>Membatasi kunjungan lapangan tim sales hanya kepada pelanggan yang merespons penawaran promo atau meminta penawaran harga.</li>
+                <li><b>Penawaran Tarif Khusus Rute Balikan:</b> Mengirimkan penawaran harga kompetitif melalui kanal resmi WhatsApp Bisnis dan email dengan memanfaatkan kapasitas truk kosong di koridor Surabaya–Sidoarjo–Gresik–Mojokerto–Pasuruan.</li>
+                <li><b>Win-Back Call Terfokus:</b> Menghubungi 10 hingga 15 mantan pelanggan dengan nilai transaksi historis tertinggi untuk mengidentifikasi kebutuhan musiman maupun hambatan tarif.</li>
+                <li><b>Efisiensi Biaya Akuisisi Sales:</b> Memprioritaskan kunjungan langsung tim penjualan hanya kepada pelanggan yang menunjukkan respons positif atau meminta penawaran resmi.</li>
             </ul>
         </div>
         """,
