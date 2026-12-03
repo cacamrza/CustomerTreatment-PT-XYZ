@@ -5,7 +5,6 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 import plotly.express as px
-import plotly.graph_objects as go
 from sklearn.preprocessing import MinMaxScaler
 from sklearn.cluster import KMeans
 from sklearn.metrics import silhouette_score
@@ -21,7 +20,7 @@ st.set_page_config(
 )
 
 # ==============================================================================
-# CSS CUSTOM: PAKSA LATAR PUTIH & SELURUH TULISAN AREA UTAMA BERWARNA HITAM
+# CSS CUSTOM: LATAR PUTIH, TULISAN AREA UTAMA HITAM & PADDING ATAS RAPI
 # ==============================================================================
 st.markdown(
     """
@@ -30,6 +29,12 @@ st.markdown(
     .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"], .main {
         background-color: #FFFFFF !important;
         color: #000000 !important;
+    }
+
+    /* Jarak atas konten utama agar judul tidak terpotong */
+    .block-container {
+        padding-top: 2.5rem !important;
+        padding-bottom: 2rem !important;
     }
 
     /* Header atas Streamlit */
@@ -49,6 +54,16 @@ st.markdown(
     [data-testid="stWidgetLabel"] label,
     [data-testid="stWidgetLabel"] p {
         color: #000000 !important;
+    }
+
+    /* Alert / pesan error agar terang dan mudah dibaca */
+    [data-testid="stAlert"] {
+        background-color: #FEF2F2 !important;
+        border: 1px solid #FCA5A5 !important;
+        color: #7F1D1D !important;
+    }
+    [data-testid="stAlert"] p, [data-testid="stAlert"] div {
+        color: #7F1D1D !important;
     }
 
     /* Sidebar tetap navy gelap elegan dengan teks putih */
@@ -194,16 +209,45 @@ def parse_tanggal_faktur(val, tahun_default=None):
     if pd.isna(val):
         return pd.NaT
     if isinstance(val, (pd.Timestamp, np.datetime64, datetime)):
-        dt = pd.to_datetime(val)
+        dt = pd.to_datetime(val, errors="coerce")
     else:
         s = str(val).strip().lower()
+        if not s or s in ["nan", "nat", "none", "-"]:
+            return pd.NaT
         for k, v in BULAN_ID.items():
             s = re.sub(rf"\b{k}\b", v, s)
         dt = pd.to_datetime(s, dayfirst=True, errors="coerce")
     if pd.notna(dt) and tahun_default is not None:
         if dt.year < 2000 or dt.year > 2100:
-            dt = dt.replace(year=tahun_default)
+            try:
+                dt = dt.replace(year=int(tahun_default))
+            except ValueError:
+                pass
     return dt
+
+def parse_nominal_rupiah(val):
+    if pd.isna(val):
+        return np.nan
+    if isinstance(val, (int, float, np.number)):
+        return float(val)
+    s = str(val).strip()
+    s = re.sub(r"(?i)rp\.?\s*", "", s)
+    s = s.replace(" ", "")
+    if not s:
+        return np.nan
+    # Tangani format pemisah ribuan titik/koma
+    if "," in s and "." in s:
+        if s.rfind(",") > s.rfind("."):
+            s = s.replace(".", "").replace(",", ".")
+        else:
+            s = s.replace(",", "")
+    elif "." in s and len(s.split(".")[-1]) == 3:
+        s = s.replace(".", "")
+    elif "," in s and len(s.split(",")[-1]) == 3:
+        s = s.replace(",", "")
+    else:
+        s = s.replace(",", ".")
+    return pd.to_numeric(s, errors="coerce")
 
 def standardize_shipper(name):
     if pd.isna(name):
@@ -256,7 +300,10 @@ def ekstrak_sheet_mentah(df_raw_sheet, tahun_default=None):
     if "No_Faktur" not in sub.columns:
         sub["No_Faktur"] = [f"INV-{i+1}" for i in range(len(sub))]
     sub["Tahun_Default"] = tahun_default
-    return sub
+
+    # Ubah seluruh kolom ke dtype object sebelum penggabungan antar-sheet
+    # agar tidak terjadi konflik DateTime64DType vs Float64DType pada pd.concat
+    return sub.astype(object)
 
 @st.cache_data(show_spinner=False)
 def proses_data_mentah_ke_rfm(file_bytes_list):
@@ -291,34 +338,37 @@ def proses_data_mentah_ke_rfm(file_bytes_list):
     df_raw = pd.concat(raw_list, ignore_index=True)
 
     # Tahap 1: Data mentah gabungan
-    n1, u1 = len(df_raw), df_raw["Shipper"].dropna().nunique()
+    n1, u1 = len(df_raw), df_raw["Shipper"].dropna().astype(str).nunique()
 
     # Tahap 2: Hapus baris kosong & baris rekapitulasi 'TOTAL'
     df2 = df_raw.dropna(subset=["Shipper", "Total"]).copy()
-    df2 = df2[~df2["Shipper"].astype(str).str.upper().str.contains(r"\bTOTAL\b|SHIPPER", na=False)]
-    n2, u2 = len(df2), df2["Shipper"].nunique()
+    df2["Shipper_Str"] = df2["Shipper"].astype(str).str.strip()
+    df2 = df2[df2["Shipper_Str"] != ""]
+    df2 = df2[~df2["Shipper_Str"].str.upper().str.contains(r"\bTOTAL\b|SHIPPER", na=False)]
+    n2, u2 = len(df2), df2["Shipper_Str"].nunique()
 
     # Tahap 3: Hapus transaksi batal ('BATAL')
     mask_batal = (
-        df2["Shipper"].astype(str).str.upper().str.contains("BATAL", na=False)
+        df2["Shipper_Str"].str.upper().str.contains("BATAL", na=False)
         | df2["No_Faktur"].astype(str).str.upper().str.contains("BATAL", na=False)
     )
     df3 = df2[~mask_batal].copy()
-    n3, u3 = len(df3), df3["Shipper"].nunique()
+    n3, u3 = len(df3), df3["Shipper_Str"].nunique()
 
     # Tahap 4: Standardisasi & koreksi tanggal faktur
     df3["Tgl_Clean"] = [parse_tanggal_faktur(t, y) for t, y in zip(df3["Tgl_Faktur"], df3["Tahun_Default"])]
     df4 = df3.dropna(subset=["Tgl_Clean"]).copy()
-    n4, u4 = len(df4), df4["Shipper"].nunique()
+    n4, u4 = len(df4), df4["Shipper_Str"].nunique()
 
     # Tahap 5: Penyaringan nilai shipping cost > 0
-    df4["Total_Clean"] = pd.to_numeric(df4["Total"], errors="coerce")
+    df4["Total_Clean"] = df4["Total"].apply(parse_nominal_rupiah)
     df5 = df4[df4["Total_Clean"] > 0].copy()
-    n5, u5 = len(df5), df5["Shipper"].nunique()
+    n5, u5 = len(df5), df5["Shipper_Str"].nunique()
 
     # Tahap 6: Standardisasi nama shipper & deduplikasi
-    df5["Shipper_Clean"] = df5["Shipper"].apply(standardize_shipper)
-    df_clean = df5.drop_duplicates(subset=["Shipper_Clean", "No_Faktur", "Tgl_Clean", "Total_Clean"]).copy()
+    df5["Shipper_Clean"] = df5["Shipper_Str"].apply(standardize_shipper)
+    df5["No_Faktur_Str"] = df5["No_Faktur"].astype(str).str.strip()
+    df_clean = df5.drop_duplicates(subset=["Shipper_Clean", "No_Faktur_Str", "Tgl_Clean", "Total_Clean"]).copy()
     n6, u6 = len(df_clean), df_clean["Shipper_Clean"].nunique()
 
     tabel_prep = pd.DataFrame({
@@ -338,7 +388,7 @@ def proses_data_mentah_ke_rfm(file_bytes_list):
     tgl_acuan = df_clean["Tgl_Clean"].max()
     df_rfm = df_clean.groupby("Shipper_Clean").agg(
         Recency=("Tgl_Clean", lambda x: (tgl_acuan - x.max()).days),
-        Frequency=("No_Faktur", "count"),
+        Frequency=("No_Faktur_Str", "count"),
         Monetary=("Total_Clean", "sum"),
     ).reset_index()
 
@@ -379,7 +429,6 @@ def proses_data_mentah_ke_rfm(file_bytes_list):
 
 def buat_data_demo():
     """Data sampel bawaan sebelum pengguna mengunggah file Excel mentah."""
-    np.random.seed(42)
     data = [
         ("KIAS", 0, 2485, 25051062162),
         ("TJIWI KIMIA", 0, 3217, 20918804970),
@@ -436,7 +485,7 @@ def format_rupiah_singkat(nilai):
     return f"Rp {nilai:,.0f}".replace(",", ".")
 
 # ==============================================================================
-# SIDEBAR NAVIGATION (TETAP SAMA SEPERTI DESAIN AWAL)
+# SIDEBAR NAVIGATION
 # ==============================================================================
 with st.sidebar:
     st.markdown("## 🚚 PT. XYZ")
@@ -553,7 +602,6 @@ if menu == "Ringkasan":
 
     st.markdown("<br>", unsafe_allow_html=True)
 
-    # Ringkasan per Cluster untuk visualisasi
     ringkasan_cluster = (
         df_rfm.groupby(["Cluster", "Kategori_Segmen"])
         .agg(
@@ -629,7 +677,6 @@ if menu == "Ringkasan":
         )
         st.plotly_chart(fig_bar, use_container_width=True)
 
-    # Grafik tambahan kontribusi pendapatan per cluster
     st.markdown("### Kontribusi pendapatan (Shipping Cost) per cluster")
     ringkasan_cluster["Pendapatan_Miliar"] = ringkasan_cluster["Total_Pendapatan"] / 1e9
     fig_rev = px.bar(
@@ -665,7 +712,6 @@ if menu == "Ringkasan":
 elif menu == "Segmentasi Pelanggan":
     st.markdown("## Segmentasi Pelanggan (Model RFM & K-Means)")
 
-    # Tabel profil karakteristik tiap cluster
     profil_cluster = (
         df_rfm.groupby(["Cluster", "Kategori_Segmen"])
         .agg(
@@ -717,7 +763,6 @@ elif menu == "Segmentasi Pelanggan":
     ]
     st.dataframe(df_tampil[kolom_tabel], use_container_width=True, hide_index=True)
 
-    # Tombol unduh hasil segmentasi ke Excel
     buffer_excel = io.BytesIO()
     with pd.ExcelWriter(buffer_excel, engine="openpyxl") as writer:
         profil_cluster.to_excel(writer, sheet_name="Profil_Cluster", index=False)
@@ -739,7 +784,6 @@ elif menu == "Customer Treatment":
         "Rekomendasi berikut disusun berdasarkan pola transaksi (Recency, Frequency, Monetary) serta kondisi operasional pengiriman kontainer 20' dan 40' di PT XYZ."
     )
 
-    # Hitung statistik ringkas per cluster dari data yang aktif
     stat_c = df_rfm.groupby("Cluster").agg(
         jml=("Shipper_Clean", "count"),
         omzet=("Monetary", "sum"),
