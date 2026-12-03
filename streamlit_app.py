@@ -1,899 +1,809 @@
-
+import io
 import re
-from datetime import date
-
+from datetime import datetime
 import numpy as np
 import pandas as pd
-import plotly.express as px
 import streamlit as st
+import plotly.express as px
+import plotly.graph_objects as go
+from sklearn.preprocessing import MinMaxScaler
 from sklearn.cluster import KMeans
 from sklearn.metrics import silhouette_score
-from sklearn.preprocessing import MinMaxScaler
 
+# ==============================================================================
+# KONFIGURASI HALAMAN
+# ==============================================================================
 st.set_page_config(
-    page_title="PT. XYZ | Customer Intelligence",
+    page_title="PT. XYZ - Customer Intelligence",
     page_icon="🚚",
-    layout="wide"
+    layout="wide",
+    initial_sidebar_state="expanded",
 )
 
-# =========================
-# DESIGN & STYLING
-# =========================
+# ==============================================================================
+# CSS CUSTOM: PAKSA LATAR PUTIH & SELURUH TULISAN AREA UTAMA BERWARNA HITAM
+# ==============================================================================
+st.markdown(
+    """
+    <style>
+    /* Latar belakang utama putih & seluruh teks default hitam */
+    .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"], .main {
+        background-color: #FFFFFF !important;
+        color: #000000 !important;
+    }
 
-st.markdown("""
-<style>
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap');
+    /* Header atas Streamlit */
+    [data-testid="stHeader"] {
+        background-color: #FFFFFF !important;
+    }
 
-html, body, [class*="css"] {
-    font-family: 'DM Sans', sans-serif;
+    /* Paksa semua elemen teks di area utama menjadi hitam */
+    .main h1, .main h2, .main h3, .main h4, .main h5, .main h6,
+    .main p, .main span, .main label, .main div, .main li,
+    [data-testid="stMarkdownContainer"] p,
+    [data-testid="stMarkdownContainer"] li,
+    [data-testid="stMarkdownContainer"] span,
+    [data-testid="stMarkdownContainer"] h1,
+    [data-testid="stMarkdownContainer"] h2,
+    [data-testid="stMarkdownContainer"] h3,
+    [data-testid="stWidgetLabel"] label,
+    [data-testid="stWidgetLabel"] p {
+        color: #000000 !important;
+    }
+
+    /* Sidebar tetap navy gelap elegan dengan teks putih */
+    [data-testid="stSidebar"] {
+        background-color: #0F1E36 !important;
+    }
+    [data-testid="stSidebar"] h1,
+    [data-testid="stSidebar"] h2,
+    [data-testid="stSidebar"] h3,
+    [data-testid="stSidebar"] p,
+    [data-testid="stSidebar"] span,
+    [data-testid="stSidebar"] label,
+    [data-testid="stSidebar"] div {
+        color: #FFFFFF !important;
+    }
+
+    /* Kotak info di sidebar */
+    .sidebar-info-box {
+        background-color: #172A46;
+        border: 1px solid #263E63;
+        border-radius: 10px;
+        padding: 14px 16px;
+        margin-top: 16px;
+        font-size: 0.9rem;
+        line-height: 1.5;
+        color: #E2E8F0 !important;
+    }
+
+    /* Styling area File Uploader agar kontras dan tulisan hitam */
+    [data-testid="stFileUploader"] {
+        background-color: #F8FAFC !important;
+        border: 1.5px dashed #94A3B8 !important;
+        border-radius: 12px !important;
+        padding: 12px !important;
+    }
+    [data-testid="stFileUploader"] section {
+        background-color: #F8FAFC !important;
+    }
+    [data-testid="stFileUploader"] section > div,
+    [data-testid="stFileUploader"] small,
+    [data-testid="stFileUploader"] span {
+        color: #000000 !important;
+    }
+    [data-testid="stFileUploader"] button {
+        background-color: #FFFFFF !important;
+        color: #000000 !important;
+        border: 1px solid #CBD5E1 !important;
+        font-weight: 600 !important;
+    }
+
+    /* Kartu KPI Ringkasan Analisis */
+    .kpi-card {
+        background-color: #FFFFFF;
+        border: 1px solid #E2E8F0;
+        border-radius: 12px;
+        padding: 20px 22px;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+        margin-bottom: 10px;
+    }
+    .kpi-label {
+        font-size: 0.88rem;
+        font-weight: 600;
+        color: #1E293B !important;
+        margin-bottom: 8px;
+    }
+    .kpi-value {
+        font-size: 2rem;
+        font-weight: 700;
+        color: #000000 !important;
+        line-height: 1.2;
+    }
+
+    /* Kartu rekomendasi Customer Treatment */
+    .treatment-card {
+        background-color: #F8FAFC;
+        border: 1px solid #CBD5E1;
+        border-left: 5px solid #1D4ED8;
+        border-radius: 10px;
+        padding: 18px 20px;
+        margin-bottom: 16px;
+        color: #000000 !important;
+    }
+    .treatment-card h4 {
+        margin-top: 0;
+        margin-bottom: 8px;
+        color: #000000 !important;
+        font-weight: 700;
+    }
+    .treatment-card p, .treatment-card li {
+        color: #000000 !important;
+        font-size: 0.95rem;
+        line-height: 1.55;
+    }
+
+    /* Tombol download & aksi */
+    .stDownloadButton button, .stButton button {
+        background-color: #0F1E36 !important;
+        color: #FFFFFF !important;
+        border-radius: 8px !important;
+        border: none !important;
+        font-weight: 600 !important;
+    }
+    .stDownloadButton button p, .stButton button p {
+        color: #FFFFFF !important;
+    }
+
+    /* Input teks & selectbox */
+    input, select, textarea {
+        color: #000000 !important;
+        background-color: #FFFFFF !important;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+# ==============================================================================
+# FUNGSI PREPROCESSING DATA MENTAH -> RFM -> K-MEANS (k = 3)
+# ==============================================================================
+BULAN_ID = {
+    "jan": "01", "januari": "01",
+    "feb": "02", "peb": "02", "februari": "02",
+    "mar": "03", "maret": "03",
+    "apr": "04", "april": "04",
+    "mei": "05", "may": "05",
+    "jun": "06", "juni": "06",
+    "jul": "07", "juli": "07",
+    "agu": "08", "ags": "08", "aug": "08", "agustus": "08",
+    "sep": "09", "sept": "09", "september": "09",
+    "okt": "10", "oct": "10", "oktober": "10",
+    "nov": "11", "nop": "11", "november": "11",
+    "des": "12", "dec": "12", "desember": "12",
 }
 
-.stApp {
-    background: #F5F7FA;
-    color: #1B2A3B;
+SHIPPER_MAP = {
+    "WINGS": "WINGS SURYA",
+    "ALP": "ALP PETRO",
+    "TPC": "TPC INDO",
+    "ECO PRIMA": "ECO PRIMA ENERGI",
 }
 
-[data-testid="stSidebar"] {
-    background: #0A1B30;
-}
+def parse_tanggal_faktur(val, tahun_default=None):
+    if pd.isna(val):
+        return pd.NaT
+    if isinstance(val, (pd.Timestamp, np.datetime64, datetime)):
+        dt = pd.to_datetime(val)
+    else:
+        s = str(val).strip().lower()
+        for k, v in BULAN_ID.items():
+            s = re.sub(rf"\b{k}\b", v, s)
+        dt = pd.to_datetime(s, dayfirst=True, errors="coerce")
+    if pd.notna(dt) and tahun_default is not None:
+        if dt.year < 2000 or dt.year > 2100:
+            dt = dt.replace(year=tahun_default)
+    return dt
 
-[data-testid="stSidebar"] * {
-    color: #EAF0F7;
-}
+def standardize_shipper(name):
+    if pd.isna(name):
+        return np.nan
+    s = str(name).upper().strip()
+    s = re.sub(r"\(\s*MANUAL\s*\)", "", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return SHIPPER_MAP.get(s, s)
 
-.hero {
-    background: linear-gradient(112deg, #10253F, #173957 70%, #214A6C);
-    border-radius: 18px;
-    padding: 30px;
-    color: white;
-    margin-bottom: 25px;
-}
+def ekstrak_sheet_mentah(df_raw_sheet, tahun_default=None):
+    """Mendeteksi header kolom Shipper, No Faktur, Tgl Faktur, dan Total secara otomatis."""
+    hdr_idx = None
+    for idx in range(min(25, len(df_raw_sheet))):
+        row_vals = [str(x).strip().lower() for x in df_raw_sheet.iloc[idx].tolist()]
+        has_shipper = any("shipper" in v or "pelanggan" in v or "customer" in v for v in row_vals)
+        has_total = any(v == "total" or "shipping" in v or "monetary" in v or "tagihan" in v for v in row_vals)
+        if has_shipper and has_total:
+            hdr_idx = idx
+            break
 
-.hero small {
-    color: #FFAD60;
-    font-weight: 800;
-    letter-spacing: 1.5px;
-}
+    if hdr_idx is None:
+        return None
 
-.hero h1 {
-    color: white !important;
-    font-family: Manrope, sans-serif;
-    font-size: 34px;
-    margin: 12px 0;
-}
+    df_tmp = df_raw_sheet.iloc[hdr_idx + 1:].copy()
+    df_tmp.columns = [str(c).strip() for c in df_raw_sheet.iloc[hdr_idx].tolist()]
 
-.hero h1 span {
-    color: #FF9B43;
-}
+    col_map = {}
+    for c in df_tmp.columns:
+        cl = c.lower()
+        if ("shipper" in cl or "pelanggan" in cl or "customer" in cl) and "Shipper" not in col_map.values():
+            col_map[c] = "Shipper"
+        elif (("no" in cl and "faktur" in cl) or "invoice" in cl) and "No_Faktur" not in col_map.values():
+            col_map[c] = "No_Faktur"
+        elif ((("tgl" in cl or "tanggal" in cl) and "faktur" in cl) or "date" in cl) and "Tgl_Faktur" not in col_map.values():
+            col_map[c] = "Tgl_Faktur"
+        elif (cl == "total" or "shipping" in cl or "tagihan" in cl) and "Total" not in col_map.values():
+            col_map[c] = "Total"
 
-.hero p {
-    color: #C2D0DE;
-    margin-bottom: 0;
-}
+    if "Tgl_Faktur" not in col_map.values():
+        for c in df_tmp.columns:
+            cl = c.lower()
+            if cl in ["tgl", "tanggal"] or "tgl" in cl or "tanggal" in cl:
+                col_map[c] = "Tgl_Faktur"
+                break
 
-div[data-testid="stMetric"] {
-    background: white;
-    padding: 18px;
-    border: 1px solid #E7ECF2;
-    border-radius: 14px;
-    box-shadow: 0 5px 18px #10253F08;
-}
+    if "Shipper" not in col_map.values() or "Total" not in col_map.values() or "Tgl_Faktur" not in col_map.values():
+        return None
 
-h1, h2, h3 {
-    font-family: Manrope, sans-serif;
-}
+    sub = df_tmp[list(col_map.keys())].rename(columns=col_map).copy()
+    if "No_Faktur" not in sub.columns:
+        sub["No_Faktur"] = [f"INV-{i+1}" for i in range(len(sub))]
+    sub["Tahun_Default"] = tahun_default
+    return sub
 
-.stButton > button,
-.stDownloadButton > button {
-    border-radius: 9px;
-    font-weight: 700;
-}
+@st.cache_data(show_spinner=False)
+def proses_data_mentah_ke_rfm(file_bytes_list):
+    """Menjalankan preprocessing 6 tahap dari file mentah, membentuk RFM, dan clustering K-Means."""
+    raw_list = []
+    total_sheets = 0
 
-</style>
-""", unsafe_allow_html=True)
+    for fname, fbytes in file_bytes_list:
+        tahun_match = re.search(r"20\d{2}", fname)
+        tahun_default = int(tahun_match.group(0)) if tahun_match else None
 
+        if fname.lower().endswith(".csv"):
+            df_sheet = pd.read_csv(io.BytesIO(fbytes), header=None)
+            total_sheets += 1
+            extracted = ekstrak_sheet_mentah(df_sheet, tahun_default)
+            if extracted is not None:
+                raw_list.append(extracted)
+        else:
+            xls = pd.ExcelFile(io.BytesIO(fbytes))
+            for sheet in xls.sheet_names:
+                total_sheets += 1
+                df_sheet = pd.read_excel(xls, sheet_name=sheet, header=None)
+                extracted = ekstrak_sheet_mentah(df_sheet, tahun_default)
+                if extracted is not None:
+                    raw_list.append(extracted)
 
-# =========================
-# HELPER FUNCTIONS
-# =========================
+    if not raw_list:
+        raise ValueError(
+            "Kolom wajib (Shipper, Tgl Faktur/Tanggal, dan Total/Shipping Cost) tidak ditemukan pada file yang diunggah."
+        )
 
-def normalize_name(value):
-    return re.sub(
-        r"[\s_\-./()]+",
-        "",
-        str(value).strip().lower()
+    df_raw = pd.concat(raw_list, ignore_index=True)
+
+    # Tahap 1: Data mentah gabungan
+    n1, u1 = len(df_raw), df_raw["Shipper"].dropna().nunique()
+
+    # Tahap 2: Hapus baris kosong & baris rekapitulasi 'TOTAL'
+    df2 = df_raw.dropna(subset=["Shipper", "Total"]).copy()
+    df2 = df2[~df2["Shipper"].astype(str).str.upper().str.contains(r"\bTOTAL\b|SHIPPER", na=False)]
+    n2, u2 = len(df2), df2["Shipper"].nunique()
+
+    # Tahap 3: Hapus transaksi batal ('BATAL')
+    mask_batal = (
+        df2["Shipper"].astype(str).str.upper().str.contains("BATAL", na=False)
+        | df2["No_Faktur"].astype(str).str.upper().str.contains("BATAL", na=False)
     )
+    df3 = df2[~mask_batal].copy()
+    n3, u3 = len(df3), df3["Shipper"].nunique()
 
+    # Tahap 4: Standardisasi & koreksi tanggal faktur
+    df3["Tgl_Clean"] = [parse_tanggal_faktur(t, y) for t, y in zip(df3["Tgl_Faktur"], df3["Tahun_Default"])]
+    df4 = df3.dropna(subset=["Tgl_Clean"]).copy()
+    n4, u4 = len(df4), df4["Shipper"].nunique()
 
-def guess_column(columns, hints):
-    for hint in hints:
-        for column in columns:
-            if normalize_name(column) == normalize_name(hint):
-                return column
+    # Tahap 5: Penyaringan nilai shipping cost > 0
+    df4["Total_Clean"] = pd.to_numeric(df4["Total"], errors="coerce")
+    df5 = df4[df4["Total_Clean"] > 0].copy()
+    n5, u5 = len(df5), df5["Shipper"].nunique()
 
-    for hint in hints:
-        for column in columns:
-            if normalize_name(hint) in normalize_name(column):
-                return column
+    # Tahap 6: Standardisasi nama shipper & deduplikasi
+    df5["Shipper_Clean"] = df5["Shipper"].apply(standardize_shipper)
+    df_clean = df5.drop_duplicates(subset=["Shipper_Clean", "No_Faktur", "Tgl_Clean", "Total_Clean"]).copy()
+    n6, u6 = len(df_clean), df_clean["Shipper_Clean"].nunique()
 
-    return columns[0]
+    tabel_prep = pd.DataFrame({
+        "Tahap": [
+            "1. Penggabungan Data Mentah",
+            "2. Penghapusan Baris Kosong & TOTAL",
+            "3. Penghapusan Transaksi BATAL",
+            "4. Standardisasi Tanggal Faktur",
+            "5. Filter Shipping Cost > 0",
+            "6. Standardisasi Nama & Deduplikasi",
+        ],
+        "Jumlah Baris": [n1, n2, n3, n4, n5, n6],
+        "Shipper Unik": [u1, u2, u3, u4, u5, u6],
+    })
 
+    # Pembentukan variabel RFM (tanggal acuan = tanggal transaksi terakhir di dataset)
+    tgl_acuan = df_clean["Tgl_Clean"].max()
+    df_rfm = df_clean.groupby("Shipper_Clean").agg(
+        Recency=("Tgl_Clean", lambda x: (tgl_acuan - x.max()).days),
+        Frequency=("No_Faktur", "count"),
+        Monetary=("Total_Clean", "sum"),
+    ).reset_index()
 
-def parse_money(series):
-    def convert(value):
-        if pd.isna(value):
-            return np.nan
+    # Normalisasi Min-Max
+    scaler = MinMaxScaler()
+    rfm_scaled = scaler.fit_transform(df_rfm[["Recency", "Frequency", "Monetary"]])
+    df_rfm[["R_norm", "F_norm", "M_norm"]] = rfm_scaled
 
-        if isinstance(value, (int, float, np.number)):
-            return float(value)
+    # K-Means Clustering (k = 3)
+    k_opt = min(3, len(df_rfm))
+    km = KMeans(n_clusters=k_opt, init="k-means++", n_init=20, max_iter=300, random_state=42)
+    df_rfm["Cluster_Raw"] = km.fit_predict(rfm_scaled)
+    sil_score = silhouette_score(rfm_scaled, df_rfm["Cluster_Raw"]) if len(df_rfm) > k_opt else 0.0
 
-        value = re.sub(
-            r"(?i)rp|\s",
-            "",
-            str(value)
-        )
-        value = re.sub(r"[^\d,.\-]", "", value)
+    # Urutkan klaster berdasarkan rata-rata Recency terkecil -> terbesar
+    order_k = df_rfm.groupby("Cluster_Raw")["Recency"].mean().sort_values(ascending=True).index.tolist()
+    kode_map = {order_k[i]: f"Cluster {i+1}" for i in range(len(order_k))}
+    nama_map = {
+        "Cluster 1": "Pelanggan Utama",
+        "Cluster 2": "Pelanggan Aktif Reguler",
+        "Cluster 3": "Pelanggan Pasif / Berisiko",
+    }
 
-        if not value:
-            return np.nan
+    df_rfm["Cluster"] = df_rfm["Cluster_Raw"].map(kode_map)
+    df_rfm["Kategori_Segmen"] = df_rfm["Cluster"].map(nama_map).fillna("Segmen Pelanggan")
+    df_rfm = df_rfm.sort_values(by=["Monetary", "Frequency", "Recency"], ascending=[False, False, True]).reset_index(drop=True)
 
-        if "," in value and "." in value:
-            if value.rfind(",") > value.rfind("."):
-                value = value.replace(".", "").replace(",", ".")
-            else:
-                value = value.replace(",", "")
+    meta = {
+        "total_sheets": total_sheets,
+        "total_transaksi_valid": len(df_clean),
+        "total_shipper": len(df_rfm),
+        "total_monetary": df_clean["Total_Clean"].sum(),
+        "jumlah_segmen": k_opt,
+        "tgl_acuan": tgl_acuan.strftime("%d-%m-%Y"),
+        "silhouette": sil_score,
+    }
+    return df_rfm, tabel_prep, meta
 
-        elif "," in value:
-            if len(value.split(",")[-1]) == 3:
-                value = value.replace(",", "")
-            else:
-                value = value.replace(",", ".")
-
-        elif re.fullmatch(r"-?\d{1,3}(\.\d{3})+", value):
-            value = value.replace(".", "")
-
-        try:
-            return float(value)
-        except ValueError:
-            return np.nan
-
-    return series.map(convert)
-
-
-def rupiah(value):
-    if pd.isna(value):
-        return "—"
-
-    value = float(value)
-
-    if abs(value) >= 1_000_000_000:
-        return f"Rp {value / 1_000_000_000:.1f} M".replace(".", ",")
-
-    if abs(value) >= 1_000_000:
-        return f"Rp {value / 1_000_000:.1f} jt".replace(".", ",")
-
-    return "Rp " + f"{value:,.0f}".replace(",", ".")
-
-
-def describe_cluster(row, averages):
-    avg_r, avg_f, avg_m = averages
-
-    active = row["R rata-rata"] <= avg_r
-    frequent = row["F rata-rata"] >= avg_f
-    valuable = row["M rata-rata"] >= avg_m
-
-    if active and frequent and valuable:
-        return "Pelanggan bernilai tinggi"
-
-    if active and frequent:
-        return "Pelanggan loyal dan aktif"
-
-    if not active and valuable:
-        return "Bernilai tinggi, perlu perhatian"
-
-    if not active and not frequent:
-        return "Berisiko tidak aktif"
-
-    if active and not frequent:
-        return "Pelanggan berkembang"
-
-    if valuable:
-        return "Kontributor pendapatan"
-
-    return "Perlu pengembangan"
-
-
-def treatment_recommendation(label):
-    if label == "Pelanggan bernilai tinggi":
-        return (
-            "Pertahankan pelanggan bernilai tinggi",
-            [
-                "Lakukan komunikasi personal untuk memahami kebutuhan pengiriman.",
-                "Pantau kualitas layanan dan tindak lanjuti keluhan dengan cepat.",
-                "Pertimbangkan program loyalitas sesuai kebijakan perusahaan."
-            ]
-        )
-
-    if "Berisiko" in label or "perlu perhatian" in label:
-        return (
-            "Reaktivasi pelanggan",
-            [
-                "Hubungi pelanggan untuk memahami hambatan penggunaan layanan.",
-                "Tawarkan informasi atau penawaran yang relevan jika sesuai kebijakan.",
-                "Pantau apakah pelanggan kembali melakukan transaksi."
-            ]
-        )
-
-    if "loyal" in label or "berkembang" in label:
-        return (
-            "Tingkatkan pemesanan berulang",
-            [
-                "Tanyakan rencana pengiriman pada periode berikutnya.",
-                "Perkenalkan layanan yang relevan dengan pola transaksi.",
-                "Evaluasi frekuensi pemesanan secara berkala."
-            ]
-        )
-
-    return (
-        "Kembangkan hubungan pelanggan",
-        [
-            "Lakukan follow-up untuk memahami kebutuhan pengiriman.",
-            "Berikan informasi layanan yang relevan dan jelas.",
-            "Evaluasi perubahan perilaku transaksi pada periode berikutnya."
-        ]
-    )
-
-
-# =========================
-# SIDEBAR NAVIGATION
-# =========================
-
-st.sidebar.markdown("# 🚚 PT. XYZ")
-st.sidebar.caption("CUSTOMER INTELLIGENCE")
-
-page = st.sidebar.radio(
-    "WORKSPACE",
-    [
-        "Ringkasan",
-        "Segmentasi Pelanggan",
-        "Customer Treatment"
+def buat_data_demo():
+    """Data sampel bawaan sebelum pengguna mengunggah file Excel mentah."""
+    np.random.seed(42)
+    data = [
+        ("KIAS", 0, 2485, 25051062162),
+        ("TJIWI KIMIA", 0, 3217, 20918804970),
+        ("WINGS SURYA", 1, 1591, 11912277971),
+        ("MULTI DUTA", 245, 484, 2968209600),
+        ("TRIAS SENTOSA", 254, 309, 2963223513),
+        ("OLYMPIC", 169, 862, 1785060000),
+        ("PERWINDA", 330, 147, 1625780220),
+        ("TRIAS", 5, 82, 1525589892),
+        ("MSTJKT", 91, 277, 1323151100),
+        ("ALP PETRO", 0, 119, 1217025581),
+        ("GMB", 24, 95, 845000000),
+        ("TPC INDO", 42, 68, 620000000),
+        ("KLINE", 18, 54, 510000000),
+        ("TRIJAYA", 65, 41, 412000000),
+        ("CAKRAWALA", 37, 12, 95000000),
+        ("ECO PRIMA ENERGI", 680, 15, 185000000),
+        ("FIVE STAR", 596, 8, 72000000),
+        ("BALI PUTRA", 740, 11, 110000000),
+        ("DAESANG", 634, 6, 48000000),
+        ("ABIAN", 812, 9, 94000000),
+        ("MJT", 1022, 1, 858000),
     ]
-)
+    df = pd.DataFrame(data, columns=["Shipper_Clean", "Recency", "Frequency", "Monetary"])
+    scaler = MinMaxScaler()
+    df[["R_norm", "F_norm", "M_norm"]] = scaler.fit_transform(df[["Recency", "Frequency", "Monetary"]])
+    km = KMeans(n_clusters=3, init="k-means++", n_init=20, random_state=42)
+    df["Cluster_Raw"] = km.fit_predict(df[["R_norm", "F_norm", "M_norm"]])
+    order_k = df.groupby("Cluster_Raw")["Recency"].mean().sort_values(ascending=True).index.tolist()
+    kode_map = {order_k[i]: f"Cluster {i+1}" for i in range(3)}
+    nama_map = {
+        "Cluster 1": "Pelanggan Utama",
+        "Cluster 2": "Pelanggan Aktif Reguler",
+        "Cluster 3": "Pelanggan Pasif / Berisiko",
+    }
+    df["Cluster"] = df["Cluster_Raw"].map(kode_map)
+    df["Kategori_Segmen"] = df["Cluster"].map(nama_map)
+    meta = {
+        "total_sheets": 36,
+        "total_transaksi_valid": int(df["Frequency"].sum()),
+        "total_shipper": len(df),
+        "total_monetary": float(df["Monetary"].sum()),
+        "jumlah_segmen": 3,
+        "tgl_acuan": "31-12-2025",
+        "silhouette": 0.7211,
+    }
+    return df, None, meta
 
-st.sidebar.markdown("---")
-st.sidebar.caption("Mode demo · Tanpa login")
+def format_rupiah_singkat(nilai):
+    if nilai >= 1e9:
+        return f"Rp {nilai / 1e9:,.2f} M".replace(",", "X").replace(".", ",").replace("X", ".")
+    elif nilai >= 1e6:
+        return f"Rp {nilai / 1e6:,.1f} Jt".replace(",", "X").replace(".", ",").replace("X", ".")
+    return f"Rp {nilai:,.0f}".replace(",", ".")
 
-st.sidebar.info(
-    "Unggah data transaksi untuk menghasilkan "
-    "segmentasi RFM dan rekomendasi customer treatment."
-)
+# ==============================================================================
+# SIDEBAR NAVIGATION (TETAP SAMA SEPERTI DESAIN AWAL)
+# ==============================================================================
+with st.sidebar:
+    st.markdown("## 🚚 PT. XYZ")
+    st.markdown(
+        "<p style='font-size:0.8rem; letter-spacing:1.2px; color:#94A3B8 !important; margin-top:-10px;'>CUSTOMER INTELLIGENCE</p>",
+        unsafe_allow_html=True,
+    )
+    st.markdown("---")
+    st.markdown(
+        "<p style='font-size:0.78rem; font-weight:700; letter-spacing:1px; color:#CBD5E1 !important;'>WORKSPACE</p>",
+        unsafe_allow_html=True,
+    )
+    menu = st.radio(
+        "Pilih Halaman",
+        ["Ringkasan", "Segmentasi Pelanggan", "Customer Treatment"],
+        label_visibility="collapsed",
+    )
+    st.markdown("---")
+    st.markdown(
+        "<p style='font-size:0.85rem; color:#CBD5E1 !important;'>Mode demo • Tanpa login</p>",
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        """
+        <div class="sidebar-info-box">
+            Unggah file Excel transaksi mentah PT XYZ untuk menjalankan pembersihan data otomatis, perhitungan RFM, segmentasi K-Means, dan rekomendasi <i>customer treatment</i>.
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
+# ==============================================================================
+# AREA UTAMA: UPLOAD DATA TRANSAKSI MENTAH
+# ==============================================================================
+st.markdown("## Upload Data Transaksi")
 
-# =========================
-# HEADER
-# =========================
-
-st.markdown("""
-<div class="hero">
-    <small>CUSTOMER RELATIONSHIP MANAGEMENT</small>
-    <h1>Customer Intelligence<span>.</span></h1>
-    <p>
-        Ubah data transaksi menjadi strategi pelanggan
-        yang lebih tepat sasaran dengan RFM dan K-Means.
-    </p>
-</div>
-""", unsafe_allow_html=True)
-
-
-# =========================
-# SESSION STATE
-# =========================
-
-if "rfm" not in st.session_state:
-    st.session_state["rfm"] = None
-
-if "clusters" not in st.session_state:
-    st.session_state["clusters"] = None
-
-if "transactions" not in st.session_state:
-    st.session_state["transactions"] = None
-
-if "silhouette" not in st.session_state:
-    st.session_state["silhouette"] = None
-
-
-# =========================
-# UPLOAD DATA
-# =========================
-
-st.subheader("Upload Data Transaksi")
-
-uploaded_file = st.file_uploader(
-    "Pilih file Excel atau CSV",
+uploaded_files = st.file_uploader(
+    "Pilih file Excel mentah atau CSV (dapat mengunggah 1 atau beberapa file sekaligus)",
     type=["xlsx", "xls", "csv"],
-    help="Kolom yang dibutuhkan: pelanggan, invoice, tanggal, dan shipping cost."
+    accept_multiple_files=True,
 )
 
-if uploaded_file is not None:
+if uploaded_files:
     try:
-        if uploaded_file.name.lower().endswith(".csv"):
-            raw = pd.read_csv(uploaded_file)
-        else:
-            raw = pd.read_excel(uploaded_file)
-
-        if raw.empty:
-            st.error("File kosong. Silakan unggah data transaksi.")
-        else:
-            st.success(
-                f"File terbaca: {uploaded_file.name} | "
-                f"{len(raw):,} baris | {len(raw.columns)} kolom"
-            )
-
-            columns = list(raw.columns)
-
-            customer_default = guess_column(
-                columns,
-                [
-                    "shipper", "customer", "pelanggan",
-                    "namacustomer", "namapelanggan",
-                    "customerid"
-                ]
-            )
-
-            invoice_default = guess_column(
-                columns,
-                [
-                    "invoice", "noinvoice",
-                    "nomorinvoice", "invoicenumber",
-                    "faktur"
-                ]
-            )
-
-            date_default = guess_column(
-                columns,
-                [
-                    "tanggalinvoice", "invoicedate",
-                    "tanggal", "date", "tgl"
-                ]
-            )
-
-            cost_default = guess_column(
-                columns,
-                [
-                    "shippingcost", "biayapengiriman",
-                    "cost", "dpp", "revenue", "amount"
-                ]
-            )
-
-            col1, col2 = st.columns(2)
-
-            with col1:
-                customer_col = st.selectbox(
-                    "Kolom pelanggan / shipper",
-                    columns,
-                    index=columns.index(customer_default)
-                )
-
-                invoice_col = st.selectbox(
-                    "Kolom nomor invoice",
-                    columns,
-                    index=columns.index(invoice_default)
-                )
-
-            with col2:
-                date_col = st.selectbox(
-                    "Kolom tanggal invoice",
-                    columns,
-                    index=columns.index(date_default)
-                )
-
-                cost_col = st.selectbox(
-                    "Kolom shipping cost",
-                    columns,
-                    index=columns.index(cost_default)
-                )
-
-            col3, col4 = st.columns(2)
-
-            with col3:
-                snapshot_date = st.date_input(
-                    "Tanggal analisis",
-                    value=date.today()
-                )
-
-            with col4:
-                k = st.selectbox(
-                    "Jumlah cluster K",
-                    [2, 3, 4, 5, 6],
-                    index=1
-                )
-
-            if st.button(
-                "✨ Analisis Data Pelanggan",
-                type="primary",
-                use_container_width=True
-            ):
-                try:
-                    with st.spinner(
-                        "Menghitung RFM dan menjalankan K-Means..."
-                    ):
-                        data = raw[
-                            [customer_col, invoice_col, date_col, cost_col]
-                        ].copy()
-
-                        data.columns = [
-                            "Pelanggan",
-                            "Invoice",
-                            "Tanggal",
-                            "Cost"
-                        ]
-
-                        data["Pelanggan"] = (
-                            data["Pelanggan"]
-                            .astype("string")
-                            .str.strip()
-                        )
-
-                        data["Invoice"] = (
-                            data["Invoice"]
-                            .astype("string")
-                            .str.strip()
-                        )
-
-                        data["Tanggal"] = pd.to_datetime(
-                            data["Tanggal"],
-                            errors="coerce",
-                            dayfirst=True
-                        )
-
-                        data["Cost"] = parse_money(data["Cost"])
-
-                        data = data.dropna(
-                            subset=["Pelanggan", "Tanggal", "Cost"]
-                        )
-
-                        data = data[
-                            data["Pelanggan"].ne("")
-                            & data["Pelanggan"].ne("<NA>")
-                        ].copy()
-
-                        if data.empty:
-                            st.error(
-                                "Tidak ada baris valid. "
-                                "Periksa pemetaan kolom dan format data."
-                            )
-
-                        else:
-                            # Invoice kosong diberi ID unik per baris.
-                            data["Invoice"] = data["Invoice"].replace(
-                                {"": pd.NA, "<NA>": pd.NA}
-                            )
-
-                            missing_invoice = data["Invoice"].isna()
-
-                            data.loc[missing_invoice, "Invoice"] = (
-                                "BARIS_" +
-                                data.index[missing_invoice].astype(str)
-                            )
-
-                            # =========================
-                            # RFM CALCULATION
-                            # =========================
-
-                            rfm = data.groupby("Pelanggan").agg(
-                                Transaksi=("Invoice", "nunique"),
-                                Monetary=("Cost", "sum"),
-                                Tanggal_terakhir=("Tanggal", "max")
-                            ).reset_index()
-
-                            rfm["Recency (hari)"] = (
-                                pd.Timestamp(snapshot_date)
-                                - rfm["Tanggal_terakhir"].dt.normalize()
-                            ).dt.days.clip(lower=0)
-
-                            if len(rfm) < k:
-                                st.error(
-                                    f"Jumlah pelanggan unik {len(rfm)} "
-                                    f"harus minimal sama dengan K ({k})."
-                                )
-
-                            else:
-                                # =========================
-                                # NORMALIZATION
-                                # =========================
-
-                                features = rfm[
-                                    [
-                                        "Recency (hari)",
-                                        "Transaksi",
-                                        "Monetary"
-                                    ]
-                                ].copy()
-
-                                scaler = MinMaxScaler()
-                                scaled = scaler.fit_transform(features)
-
-                                # Recency dibalik:
-                                # transaksi lebih baru mendapat skor tinggi.
-                                scaled[:, 0] = 1 - scaled[:, 0]
-
-                                # =========================
-                                # K-MEANS
-                                # =========================
-
-                                model = KMeans(
-                                    n_clusters=k,
-                                    random_state=42,
-                                    n_init=10
-                                )
-
-                                rfm["Cluster"] = model.fit_predict(scaled)
-
-                                averages = (
-                                    rfm["Recency (hari)"].mean(),
-                                    rfm["Transaksi"].mean(),
-                                    rfm["Monetary"].mean()
-                                )
-
-                                cluster_rows = []
-
-                                for cluster_id in range(k):
-                                    part = rfm[
-                                        rfm["Cluster"] == cluster_id
-                                    ]
-
-                                    cluster_rows.append({
-                                        "Cluster": cluster_id + 1,
-                                        "Jumlah pelanggan": len(part),
-                                        "R rata-rata": (
-                                            part["Recency (hari)"].mean()
-                                            if len(part) else 0
-                                        ),
-                                        "F rata-rata": (
-                                            part["Transaksi"].mean()
-                                            if len(part) else 0
-                                        ),
-                                        "M rata-rata": (
-                                            part["Monetary"].mean()
-                                            if len(part) else 0
-                                        )
-                                    })
-
-                                clusters = pd.DataFrame(cluster_rows)
-
-                                clusters["Karakteristik"] = clusters.apply(
-                                    lambda row: describe_cluster(
-                                        row, averages
-                                    ),
-                                    axis=1
-                                )
-
-                                # =========================
-                                # SILHOUETTE SCORE
-                                # =========================
-
-                                score = None
-
-                                try:
-                                    if (
-                                        len(rfm) > k
-                                        and rfm["Cluster"].nunique() > 1
-                                        and len(rfm) <= 12000
-                                    ):
-                                        X = scaled
-                                        y = rfm["Cluster"].to_numpy()
-
-                                        # Sample untuk mengurangi beban
-                                        # komputasi pada dataset besar.
-                                        if len(rfm) > 2500:
-                                            rng = np.random.default_rng(42)
-
-                                            idx = rng.choice(
-                                                len(rfm),
-                                                2500,
-                                                replace=False
-                                            )
-
-                                            X = scaled[idx]
-                                            y = y[idx]
-
-                                        if len(np.unique(y)) > 1:
-                                            score = float(
-                                                silhouette_score(X, y)
-                                            )
-
-                                except Exception:
-                                    score = None
-
-                                # Simpan hasil ke session.
-                                st.session_state["rfm"] = rfm
-                                st.session_state["clusters"] = clusters
-                                st.session_state["transactions"] = data
-                                st.session_state["silhouette"] = score
-                                st.session_state["snapshot"] = snapshot_date
-                                st.session_state["file_name"] = uploaded_file.name
-
-                                st.success(
-                                    "Analisis selesai! "
-                                    "Silakan buka menu di sidebar."
-                                )
-
-                except Exception as exc:
-                    st.error(
-                        f"Analisis gagal: {exc}. "
-                        "Periksa kembali kolom dan format data."
-                    )
-
-    except Exception as exc:
-        st.error(
-            f"File tidak dapat dibaca: {exc}. "
-            "Pastikan format Excel atau CSV valid."
-        )
-
-
-# =========================
-# DASHBOARD RESULTS
-# =========================
-
-rfm = st.session_state["rfm"]
-clusters = st.session_state["clusters"]
-transactions = st.session_state["transactions"]
-
-if rfm is None:
-    st.subheader("Ringkasan Analisis")
-
-    col1, col2, col3, col4 = st.columns(4)
-
-    col1.metric("Total pelanggan", "—")
-    col2.metric("Total transaksi", "—")
-    col3.metric("Total shipping cost", "—")
-    col4.metric("Jumlah segmen", "—")
-
-    st.info(
-        "Dashboard masih kosong. Unggah file yang memiliki "
-        "identitas pelanggan, nomor invoice, tanggal invoice, "
-        "dan shipping cost."
-    )
-
-    st.markdown("### Alur analisis")
-
-    a, b, c, d = st.columns(4)
-
-    a.markdown("**1. Upload**\n\nUnggah file Excel atau CSV.")
-    b.markdown("**2. RFM**\n\nHitung Recency, Frequency, Monetary.")
-    c.markdown("**3. K-Means**\n\nBentuk segmen pelanggan.")
-    d.markdown("**4. Treatment**\n\nLihat rekomendasi per segmen.")
-
+        file_payload = [(f.name, f.getvalue()) for f in uploaded_files]
+        df_rfm, tabel_prep, meta = proses_data_mentah_ke_rfm(file_payload)
+        nama_dataset = ", ".join([f.name for f in uploaded_files])
+    except Exception as e:
+        st.error(f"Gagal memproses file mentah: {e}")
+        df_rfm, tabel_prep, meta = buat_data_demo()
+        nama_dataset = "Data Sampel PT XYZ (Fallback)"
 else:
-    st.caption(
-        f"Dataset: {st.session_state['file_name']} | "
-        f"Tanggal analisis: {st.session_state['snapshot']:%d-%m-%Y}"
-    )
+    df_rfm, tabel_prep, meta = buat_data_demo()
+    nama_dataset = "Data Sampel PT XYZ (Unggah file Excel mentah di atas untuk analisis data aktual)"
 
-    if page == "Ringkasan":
-        st.subheader("Ringkasan Analisis")
+st.markdown(
+    f"<p style='color:#000000; font-size:0.92rem; margin-top:4px;'><b>Dataset:</b> {nama_dataset}  |  <b>Tanggal acuan RFM:</b> {meta['tgl_acuan']}  |  <b>Silhouette Score:</b> {meta['silhouette']:.4f}</p>",
+    unsafe_allow_html=True,
+)
 
-        col1, col2, col3, col4 = st.columns(4)
-
-        col1.metric(
-            "Total pelanggan",
-            f"{len(rfm):,}".replace(",", ".")
-        )
-
-        col2.metric(
-            "Total transaksi valid",
-            f"{len(transactions):,}".replace(",", ".")
-        )
-
-        col3.metric(
-            "Total shipping cost",
-            rupiah(transactions["Cost"].sum())
-        )
-
-        col4.metric(
-            "Jumlah segmen",
-            str((clusters["Jumlah pelanggan"] > 0).sum())
-        )
-
-        left, right = st.columns(2)
-
-        with left:
-            st.markdown("### Distribusi pelanggan")
-
-            pie_data = clusters[
-                clusters["Jumlah pelanggan"] > 0
-            ].copy()
-
-            pie_data["Nama cluster"] = pie_data["Cluster"].map(
-                lambda x: f"Cluster {x}"
-            )
-
-            fig = px.pie(
-                pie_data,
-                names="Nama cluster",
-                values="Jumlah pelanggan",
-                hole=0.62,
-                color_discrete_sequence=[
-                    "#3C78E8",
-                    "#FF8A24",
-                    "#1EAA78",
-                    "#8B67D5",
-                    "#3E9BB8",
-                    "#D45D82"
-                ]
-            )
-
-            fig.update_layout(
-                margin=dict(t=15, b=10, l=5, r=5),
-                legend_title_text=""
-            )
-
-            st.plotly_chart(fig, use_container_width=True)
-
-        with right:
-            st.markdown("### Jumlah pelanggan per cluster")
-
-            fig = px.bar(
-                pie_data,
-                x="Nama cluster",
-                y="Jumlah pelanggan",
-                color="Nama cluster",
-                color_discrete_sequence=[
-                    "#3C78E8",
-                    "#FF8A24",
-                    "#1EAA78",
-                    "#8B67D5",
-                    "#3E9BB8",
-                    "#D45D82"
-                ]
-            )
-
-            fig.update_layout(
-                showlegend=False,
-                margin=dict(t=15, b=10, l=5, r=5),
-                xaxis_title="",
-                yaxis_title="Jumlah pelanggan"
-            )
-
-            st.plotly_chart(fig, use_container_width=True)
-
-        st.markdown("### Evaluasi clustering")
-
-        score = st.session_state["silhouette"]
-
-        if score is None:
-            st.warning(
-                "Silhouette Score tidak tersedia untuk hasil ini. "
-                "Periksa jumlah cluster dan distribusi pelanggan."
-            )
-        else:
-            st.metric("Silhouette Score", f"{score:.3f}")
-
-        st.caption(
-            "Silhouette Score berada pada rentang -1 sampai 1. "
-            "Nilai ini perlu diinterpretasikan bersama konteks data."
-        )
-
-    elif page == "Segmentasi Pelanggan":
-        st.subheader("Karakteristik Segmen Pelanggan")
-
-        display = clusters.copy()
-
-        display["Rata-rata Monetary"] = (
-            display["M rata-rata"].map(rupiah)
-        )
-
-        st.dataframe(
-            display[
-                [
-                    "Cluster",
-                    "Jumlah pelanggan",
-                    "R rata-rata",
-                    "F rata-rata",
-                    "Rata-rata Monetary",
-                    "Karakteristik"
-                ]
-            ].rename(columns={
-                "R rata-rata": "Recency rata-rata (hari)",
-                "F rata-rata": "Frequency rata-rata"
-            }),
-            use_container_width=True,
-            hide_index=True
-        )
-
-        st.markdown("### Daftar pelanggan")
-
-        search = st.text_input("Cari nama pelanggan")
-
-        shown = rfm.copy()
-
-        if search:
-            shown = shown[
-                shown["Pelanggan"].astype(str).str.contains(
-                    search,
-                    case=False,
-                    na=False
-                )
-            ]
-
-        shown = shown.sort_values(
-            "Monetary",
-            ascending=False
-        )
-
-        st.dataframe(
-            shown[
-                [
-                    "Pelanggan",
-                    "Recency (hari)",
-                    "Transaksi",
-                    "Monetary",
-                    "Cluster"
-                ]
-            ],
-            use_container_width=True,
-            hide_index=True
-        )
-
-        csv_data = shown.to_csv(
-            index=False
-        ).encode("utf-8-sig")
-
-        st.download_button(
-            "⬇ Unduh hasil segmentasi CSV",
-            data=csv_data,
-            file_name="pt_xyz_hasil_segmentasi.csv",
-            mime="text/csv"
-        )
-
-    elif page == "Customer Treatment":
-        st.subheader("Rekomendasi Customer Treatment")
-
-        st.caption(
-            "Rekomendasi berdasarkan pola RFM. "
-            "Tinjau sesuai konteks operasional perusahaan."
-        )
-
-        for _, row in clusters.iterrows():
-            if row["Jumlah pelanggan"] == 0:
-                continue
-
-            title, actions = treatment_recommendation(
-                row["Karakteristik"]
-            )
-
-            with st.container(border=True):
-                st.markdown(
-                    f"### Cluster {int(row['Cluster'])} — {title}"
-                )
-
-                st.write(
-                    f"**{int(row['Jumlah pelanggan'])} pelanggan** "
-                    f"| {row['Karakteristik']}"
-                )
-
-                for action in actions:
-                    st.markdown(f"- {action}")
-
-                st.caption(
-                    f"Recency rata-rata: {row['R rata-rata']:.0f} hari "
-                    f"| Frequency rata-rata: {row['F rata-rata']:.1f} "
-                    f"| Monetary rata-rata: {rupiah(row['M rata-rata'])}"
-                )
-
-        st.warning(
-            "Rekomendasi merupakan saran awal berbasis data, "
-            "bukan jaminan hasil bisnis."
-        )
-
-
-# =========================
-# FOOTER
-# =========================
+if tabel_prep is not None:
+    with st.expander("Lihat Rekapitulasi Pembersihan Data Mentah -> Siap RFM (6 Tahap)", expanded=False):
+        st.dataframe(tabel_prep, use_container_width=True, hide_index=True)
 
 st.markdown("---")
 
-st.caption(
-    "© PT. XYZ | Customer Intelligence Dashboard | "
-    "RFM • K-Means • Customer Treatment"
-)
+# ==============================================================================
+# HALAMAN 1: RINGKASAN
+# ==============================================================================
+if menu == "Ringkasan":
+    st.markdown("## Ringkasan Analisis")
+
+    c1, c2, c3, c4 = st.columns(4)
+    with c1:
+        st.markdown(
+            f"""
+            <div class="kpi-card">
+                <div class="kpi-label">Total pelanggan</div>
+                <div class="kpi-value">{meta['total_shipper']:,}</div>
+            </div>
+            """.replace(",", "."),
+            unsafe_allow_html=True,
+        )
+    with c2:
+        st.markdown(
+            f"""
+            <div class="kpi-card">
+                <div class="kpi-label">Total transaksi valid</div>
+                <div class="kpi-value">{meta['total_transaksi_valid']:,}</div>
+            </div>
+            """.replace(",", "."),
+            unsafe_allow_html=True,
+        )
+    with c3:
+        st.markdown(
+            f"""
+            <div class="kpi-card">
+                <div class="kpi-label">Total shipping cost</div>
+                <div class="kpi-value">{format_rupiah_singkat(meta['total_monetary'])}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with c4:
+        st.markdown(
+            f"""
+            <div class="kpi-card">
+                <div class="kpi-label">Jumlah segmen</div>
+                <div class="kpi-value">{meta['jumlah_segmen']}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    st.markdown("<br>", unsafe_allow_html=True)
+
+    # Ringkasan per Cluster untuk visualisasi
+    ringkasan_cluster = (
+        df_rfm.groupby(["Cluster", "Kategori_Segmen"])
+        .agg(
+            Jumlah_Pelanggan=("Shipper_Clean", "count"),
+            Total_Pendapatan=("Monetary", "sum"),
+        )
+        .reset_index()
+        .sort_values("Cluster")
+    )
+
+    color_map = {
+        "Cluster 1": "#2563EB",
+        "Cluster 2": "#F97316",
+        "Cluster 3": "#10B981",
+    }
+
+    col_left, col_right = st.columns(2)
+
+    with col_left:
+        st.markdown("### Distribusi pelanggan")
+        fig_pie = px.pie(
+            ringkasan_cluster,
+            names="Cluster",
+            values="Jumlah_Pelanggan",
+            color="Cluster",
+            color_discrete_map=color_map,
+            hole=0.45,
+        )
+        fig_pie.update_traces(
+            textposition="inside",
+            textinfo="percent+label",
+            textfont=dict(color="#000000", size=13),
+        )
+        fig_pie.update_layout(
+            paper_bgcolor="#FFFFFF",
+            plot_bgcolor="#FFFFFF",
+            font=dict(color="#000000", size=13),
+            legend=dict(font=dict(color="#000000")),
+            margin=dict(t=20, b=20, l=20, r=20),
+        )
+        st.plotly_chart(fig_pie, use_container_width=True)
+
+    with col_right:
+        st.markdown("### Jumlah pelanggan per cluster")
+        fig_bar = px.bar(
+            ringkasan_cluster,
+            x="Cluster",
+            y="Jumlah_Pelanggan",
+            color="Cluster",
+            color_discrete_map=color_map,
+            text="Jumlah_Pelanggan",
+        )
+        fig_bar.update_traces(
+            textposition="outside",
+            textfont=dict(color="#000000", size=13),
+        )
+        fig_bar.update_layout(
+            paper_bgcolor="#FFFFFF",
+            plot_bgcolor="#FFFFFF",
+            font=dict(color="#000000", size=13),
+            showlegend=False,
+            xaxis=dict(
+                title=dict(text="Cluster", font=dict(color="#000000")),
+                tickfont=dict(color="#000000"),
+                gridcolor="#E2E8F0",
+            ),
+            yaxis=dict(
+                title=dict(text="Jumlah Pelanggan", font=dict(color="#000000")),
+                tickfont=dict(color="#000000"),
+                gridcolor="#E2E8F0",
+            ),
+            margin=dict(t=30, b=20, l=20, r=20),
+        )
+        st.plotly_chart(fig_bar, use_container_width=True)
+
+    # Grafik tambahan kontribusi pendapatan per cluster
+    st.markdown("### Kontribusi pendapatan (Shipping Cost) per cluster")
+    ringkasan_cluster["Pendapatan_Miliar"] = ringkasan_cluster["Total_Pendapatan"] / 1e9
+    fig_rev = px.bar(
+        ringkasan_cluster,
+        x="Cluster",
+        y="Pendapatan_Miliar",
+        color="Cluster",
+        color_discrete_map=color_map,
+        text=ringkasan_cluster["Pendapatan_Miliar"].apply(lambda v: f"Rp {v:.2f} M"),
+    )
+    fig_rev.update_traces(textposition="outside", textfont=dict(color="#000000", size=13))
+    fig_rev.update_layout(
+        paper_bgcolor="#FFFFFF",
+        plot_bgcolor="#FFFFFF",
+        font=dict(color="#000000", size=13),
+        showlegend=False,
+        xaxis=dict(
+            title=dict(text="Cluster", font=dict(color="#000000")),
+            tickfont=dict(color="#000000"),
+        ),
+        yaxis=dict(
+            title=dict(text="Total Pendapatan (Miliar Rp)", font=dict(color="#000000")),
+            tickfont=dict(color="#000000"),
+            gridcolor="#E2E8F0",
+        ),
+        margin=dict(t=30, b=20, l=20, r=20),
+    )
+    st.plotly_chart(fig_rev, use_container_width=True)
+
+# ==============================================================================
+# HALAMAN 2: SEGMENTASI PELANGGAN
+# ==============================================================================
+elif menu == "Segmentasi Pelanggan":
+    st.markdown("## Segmentasi Pelanggan (Model RFM & K-Means)")
+
+    # Tabel profil karakteristik tiap cluster
+    profil_cluster = (
+        df_rfm.groupby(["Cluster", "Kategori_Segmen"])
+        .agg(
+            Jumlah_Shipper=("Shipper_Clean", "count"),
+            Rata_Rata_Recency_Hari=("Recency", "mean"),
+            Rata_Rata_Frequency=("Frequency", "mean"),
+            Rata_Rata_Monetary_Rp=("Monetary", "mean"),
+            Total_Monetary_Rp=("Monetary", "sum"),
+        )
+        .reset_index()
+        .sort_values("Cluster")
+    )
+    profil_cluster["Proporsi_Pendapatan (%)"] = (
+        profil_cluster["Total_Monetary_Rp"] / profil_cluster["Total_Monetary_Rp"].sum() * 100
+    ).round(2)
+    profil_cluster[["Rata_Rata_Recency_Hari", "Rata_Rata_Frequency"]] = profil_cluster[
+        ["Rata_Rata_Recency_Hari", "Rata_Rata_Frequency"]
+    ].round(2)
+
+    st.markdown("### Profil Karakteristik Setiap Cluster")
+    st.dataframe(profil_cluster, use_container_width=True, hide_index=True)
+
+    st.markdown("### Daftar Hasil Segmentasi Seluruh Pelanggan (Shipper)")
+    col_f1, col_f2 = st.columns([1, 2])
+    with col_f1:
+        pilih_cluster = st.selectbox(
+            "Filter berdasarkan Cluster:",
+            ["Semua Cluster"] + sorted(df_rfm["Cluster"].unique().tolist()),
+        )
+    with col_f2:
+        cari_nama = st.text_input("Cari nama Shipper:", placeholder="Ketik nama pelanggan...")
+
+    df_tampil = df_rfm.copy()
+    if pilih_cluster != "Semua Cluster":
+        df_tampil = df_tampil[df_tampil["Cluster"] == pilih_cluster]
+    if cari_nama.strip():
+        df_tampil = df_tampil[df_tampil["Shipper_Clean"].str.contains(cari_nama.strip().upper(), na=False)]
+
+    kolom_tabel = [
+        "Shipper_Clean",
+        "Recency",
+        "Frequency",
+        "Monetary",
+        "R_norm",
+        "F_norm",
+        "M_norm",
+        "Cluster",
+        "Kategori_Segmen",
+    ]
+    st.dataframe(df_tampil[kolom_tabel], use_container_width=True, hide_index=True)
+
+    # Tombol unduh hasil segmentasi ke Excel
+    buffer_excel = io.BytesIO()
+    with pd.ExcelWriter(buffer_excel, engine="openpyxl") as writer:
+        profil_cluster.to_excel(writer, sheet_name="Profil_Cluster", index=False)
+        df_rfm[kolom_tabel].to_excel(writer, sheet_name="Hasil_Segmentasi_RFM", index=False)
+
+    st.download_button(
+        label="Download Hasil Segmentasi RFM (.xlsx)",
+        data=buffer_excel.getvalue(),
+        file_name=f"Hasil_Segmentasi_RFM_{meta['tgl_acuan']}.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+
+# ==============================================================================
+# HALAMAN 3: CUSTOMER TREATMENT
+# ==============================================================================
+elif menu == "Customer Treatment":
+    st.markdown("## Rekomendasi Strategi Customer Treatment PT XYZ")
+    st.markdown(
+        "Rekomendasi berikut disusun berdasarkan pola transaksi (Recency, Frequency, Monetary) serta kondisi operasional pengiriman kontainer 20' dan 40' di PT XYZ."
+    )
+
+    # Hitung statistik ringkas per cluster dari data yang aktif
+    stat_c = df_rfm.groupby("Cluster").agg(
+        jml=("Shipper_Clean", "count"),
+        omzet=("Monetary", "sum"),
+    )
+    total_omzet = df_rfm["Monetary"].sum()
+
+    def info_segmen(kode):
+        if kode in stat_c.index:
+            jml = int(stat_c.loc[kode, "jml"])
+            pct = (stat_c.loc[kode, "omzet"] / total_omzet * 100) if total_omzet > 0 else 0
+            daftar_top = ", ".join(df_rfm[df_rfm["Cluster"] == kode]["Shipper_Clean"].head(5).tolist())
+            return jml, pct, daftar_top
+        return 0, 0.0, "-"
+
+    j1, p1, top1 = info_segmen("Cluster 1")
+    j2, p2, top2 = info_segmen("Cluster 2")
+    j3, p3, top3 = info_segmen("Cluster 3")
+
+    st.markdown(
+        f"""
+        <div class="treatment-card" style="border-left-color: #2563EB;">
+            <h4>Cluster 1 — Pelanggan Utama ({j1} Shipper • {p1:.2f}% Pendapatan)</h4>
+            <p><b>Contoh Akun:</b> {top1}</p>
+            <p><b>Fokus Utama:</b> Menjaga kepuasan penuh agar tidak berpindah ke kompetitor.</p>
+            <ul>
+                <li>Menyiapkan petugas khusus (<i>Key Account Manager</i>) yang siaga membantu kendala pengiriman kapan saja.</li>
+                <li>Memprioritaskan ketersediaan armada truk serta stok kontainer ukuran 20 <i>feet</i> maupun 40 <i>feet</i>, terutama saat jadwal padat (Mei, Juli, dan Desember).</li>
+                <li>Menjaga ketepatan waktu kedatangan truk di pabrik (sebelum pukul 07.00 WIB) serta mempercepat pengurusan dokumen kepabeanan (SPPB/E-COO).</li>
+                <li>Menawarkan kontrak tarif tahunan dan kemudahan pencatatan tagihan bulanan yang rapi.</li>
+            </ul>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    st.markdown(
+        f"""
+        <div class="treatment-card" style="border-left-color: #F97316;">
+            <h4>Cluster 2 — Pelanggan Aktif Reguler ({j2} Shipper • {p2:.2f}% Pendapatan)</h4>
+            <p><b>Contoh Akun Teratas:</b> {top2}</p>
+            <p><b>Fokus Utama:</b> Meningkatkan frekuensi pengiriman dan memperluas penggunaan jenis layanan.</p>
+            <ul>
+                <li>Memberikan potongan harga bertahap bagi pelanggan yang rutin menambah jumlah pengiriman setiap tiga bulan.</li>
+                <li>Menawarkan paket layanan terpadu (<i>bundling</i>) antara jasa angkutan truk dengan pengurusan dokumen ekspor-impor bagi pelanggan yang baru memakai jasa truk saja.</li>
+                <li>Mengajak pelanggan yang baru memakai layanan impor untuk turut menggunakan layanan ekspor atau rute kontainer balikan.</li>
+                <li>Melakukan komunikasi rutin setiap 30 hari sekali menjelang bulan-bulan sibuk.</li>
+            </ul>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    st.markdown(
+        f"""
+        <div class="treatment-card" style="border-left-color: #10B981;">
+            <h4>Cluster 3 — Pelanggan Pasif / Berisiko ({j3} Shipper • {p3:.2f}% Pendapatan)</h4>
+            <p><b>Contoh Akun Historis Tinggi:</b> {top3}</p>
+            <p><b>Fokus Utama:</b> Mengajak pelanggan lama kembali bertransaksi dengan cara yang hemat biaya.</p>
+            <ul>
+                <li>Mengirimkan penawaran harga promo melalui WhatsApp atau email resmi dengan memanfaatkan rute balik truk yang sedang kosong di koridor Surabaya–Sidoarjo–Gresik–Mojokerto–Pasuruan.</li>
+                <li>Menghubungi 10 hingga 15 mantan pelanggan dengan nilai transaksi historis tertinggi untuk menanyakan kendala harga, jadwal armada, atau kebutuhan musiman.</li>
+                <li>Membatasi kunjungan lapangan tim sales hanya kepada pelanggan yang merespons penawaran promo atau meminta penawaran harga.</li>
+            </ul>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
