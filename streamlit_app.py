@@ -3,6 +3,7 @@ import re
 from datetime import datetime
 import numpy as np
 import pandas as pd
+import openpyxl
 import streamlit as st
 import plotly.express as px
 from sklearn.preprocessing import MinMaxScaler
@@ -25,24 +26,20 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-    /* Latar belakang utama putih & seluruh teks default hitam */
     .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"], .main {
         background-color: #FFFFFF !important;
         color: #000000 !important;
     }
 
-    /* Jarak atas konten utama agar judul tidak terpotong */
     .block-container {
         padding-top: 2.5rem !important;
         padding-bottom: 2rem !important;
     }
 
-    /* Header atas Streamlit */
     [data-testid="stHeader"] {
         background-color: #FFFFFF !important;
     }
 
-    /* Paksa semua elemen teks di area utama menjadi hitam */
     .main h1, .main h2, .main h3, .main h4, .main h5, .main h6,
     .main p, .main span, .main label, .main div, .main li,
     [data-testid="stMarkdownContainer"] p,
@@ -56,7 +53,7 @@ st.markdown(
         color: #000000 !important;
     }
 
-    /* Sidebar tetap navy gelap elegan dengan teks putih */
+    /* Sidebar navy gelap dengan teks putih */
     [data-testid="stSidebar"] {
         background-color: #0F1E36 !important;
     }
@@ -70,7 +67,6 @@ st.markdown(
         color: #FFFFFF !important;
     }
 
-    /* Kotak info di sidebar */
     .sidebar-info-box {
         background-color: #172A46;
         border: 1px solid #263E63;
@@ -82,7 +78,7 @@ st.markdown(
         color: #E2E8F0 !important;
     }
 
-    /* Styling area File Uploader agar kontras dan tulisan hitam */
+    /* Area File Uploader terang dengan tulisan hitam */
     [data-testid="stFileUploader"] {
         background-color: #F8FAFC !important;
         border: 1.5px dashed #94A3B8 !important;
@@ -235,7 +231,7 @@ SHIPPER_MAP = {
 }
 
 def parse_tanggal_faktur(val, tahun_default=None):
-    if pd.isna(val):
+    if val is None or (isinstance(val, float) and np.isnan(val)):
         return pd.NaT
     if isinstance(val, (pd.Timestamp, np.datetime64, datetime)):
         dt = pd.to_datetime(val, errors="coerce")
@@ -266,7 +262,7 @@ def parse_tanggal_faktur(val, tahun_default=None):
     return dt
 
 def parse_nominal_rupiah(val):
-    if pd.isna(val):
+    if val is None or (isinstance(val, float) and np.isnan(val)):
         return np.nan
     if isinstance(val, (int, float, np.number)) and not isinstance(val, bool):
         return float(val)
@@ -289,18 +285,18 @@ def parse_nominal_rupiah(val):
     return pd.to_numeric(s, errors="coerce")
 
 def standardize_shipper(name):
-    if pd.isna(name):
+    if name is None or (isinstance(name, float) and np.isnan(name)):
         return np.nan
     s = str(name).upper().strip()
     s = re.sub(r"\(\s*MANUAL\s*\)", "", s)
     s = re.sub(r"\s+", " ", s).strip()
     return SHIPPER_MAP.get(s, s)
 
-def ekstrak_sheet_mentah(df_raw_sheet, tahun_default=None):
-    """Mendeteksi header kolom berdasarkan indeks posisi (iloc) agar bebas konflik kolom duplikat."""
+def ekstrak_baris_mentah(sheet_rows, tahun_default=None):
+    """Membaca baris sel mentah secara langsung (tanpa array NumPy campuran) agar 100% bebas DType error."""
     hdr_idx = None
-    for idx in range(min(25, len(df_raw_sheet))):
-        row_vals = [str(x).strip().lower() if pd.notna(x) else "" for x in df_raw_sheet.iloc[idx].tolist()]
+    for idx in range(min(25, len(sheet_rows))):
+        row_vals = [str(x).strip().lower() if x is not None else "" for x in sheet_rows[idx]]
         has_shipper = any("shipper" in v or "pelanggan" in v or "customer" in v for v in row_vals)
         has_total = any(v == "total" or "shipping" in v or "monetary" in v or "tagihan" in v for v in row_vals)
         if has_shipper and has_total:
@@ -308,10 +304,9 @@ def ekstrak_sheet_mentah(df_raw_sheet, tahun_default=None):
             break
 
     if hdr_idx is None:
-        return None
+        return []
 
-    headers = [str(c).strip().lower() if pd.notna(c) else "" for c in df_raw_sheet.iloc[hdr_idx].tolist()]
-    df_body = df_raw_sheet.iloc[hdr_idx + 1:].reset_index(drop=True)
+    headers = [str(x).strip().lower() if x is not None else "" for x in sheet_rows[hdr_idx]]
 
     idx_shipper = None
     idx_faktur = None
@@ -335,47 +330,62 @@ def ekstrak_sheet_mentah(df_raw_sheet, tahun_default=None):
                 break
 
     if idx_shipper is None or idx_tgl is None or idx_total is None:
-        return None
+        return []
 
-    return pd.DataFrame({
-        "Shipper": df_body.iloc[:, idx_shipper].tolist(),
-        "No_Faktur": df_body.iloc[:, idx_faktur].tolist() if idx_faktur is not None else [f"INV-{k+1}" for k in range(len(df_body))],
-        "Tgl_Faktur": df_body.iloc[:, idx_tgl].tolist(),
-        "Total": df_body.iloc[:, idx_total].tolist(),
-        "Tahun_Default": [tahun_default] * len(df_body),
-    }, dtype=object)
+    min_len = max(idx_shipper, idx_tgl, idx_total) + 1
+    extracted = []
+    for k, r in enumerate(sheet_rows[hdr_idx + 1:]):
+        if r is None or len(r) < min_len:
+            continue
+        val_ship = r[idx_shipper]
+        val_fak = r[idx_faktur] if (idx_faktur is not None and len(r) > idx_faktur and r[idx_faktur] is not None) else f"INV-{k+1}"
+        val_tgl = r[idx_tgl]
+        val_tot = r[idx_total]
+        extracted.append((val_ship, val_fak, val_tgl, val_tot, tahun_default))
+
+    return extracted
 
 @st.cache_data(show_spinner=False)
-def proses_data_mentah_ke_rfm_v2(file_bytes_list):
+def proses_data_mentah_ke_rfm_v3(file_bytes_list):
     """Alur lengkap: Data Mentah -> Preprocessing 6 Tahap -> Model RFM -> Clustering K-Means."""
-    raw_list = []
+    all_records = []
     total_sheets = 0
 
     for fname, fbytes in file_bytes_list:
         tahun_match = re.search(r"20\d{2}", fname)
         tahun_default = int(tahun_match.group(0)) if tahun_match else None
+        fl = fname.lower()
 
-        if fname.lower().endswith(".csv"):
-            df_sheet = pd.read_csv(io.BytesIO(fbytes), header=None, dtype=object)
+        if fl.endswith(".csv"):
+            df_csv = pd.read_csv(io.BytesIO(fbytes), header=None, dtype=str)
             total_sheets += 1
-            extracted = ekstrak_sheet_mentah(df_sheet, tahun_default)
-            if extracted is not None:
-                raw_list.append(extracted)
+            all_records.extend(ekstrak_baris_mentah(df_csv.values.tolist(), tahun_default))
+        elif fl.endswith((".xlsx", ".xlsm")):
+            wb = openpyxl.load_workbook(io.BytesIO(fbytes), data_only=True, read_only=True)
+            for sheet in wb.sheetnames:
+                total_sheets += 1
+                ws = wb[sheet]
+                sheet_rows = list(ws.iter_rows(values_only=True))
+                all_records.extend(ekstrak_baris_mentah(sheet_rows, tahun_default))
+            wb.close()
         else:
+            # Fallback untuk file .xls lama
             xls = pd.ExcelFile(io.BytesIO(fbytes))
             for sheet in xls.sheet_names:
                 total_sheets += 1
-                df_sheet = pd.read_excel(xls, sheet_name=sheet, header=None, dtype=object)
-                extracted = ekstrak_sheet_mentah(df_sheet, tahun_default)
-                if extracted is not None:
-                    raw_list.append(extracted)
+                df_xls = pd.read_excel(xls, sheet_name=sheet, header=None, dtype=str)
+                all_records.extend(ekstrak_baris_mentah(df_xls.values.tolist(), tahun_default))
 
-    if not raw_list:
+    if not all_records:
         raise ValueError(
-            "Kolom wajib (Shipper, Tgl Faktur/Tanggal, dan Total/Shipping Cost) tidak ditemukan pada file yang diunggah."
+            "Kolom wajib (Shipper, Tgl. Faktur, dan Total) tidak ditemukan pada file yang diunggah."
         )
 
-    df_raw = pd.concat(raw_list, ignore_index=True)
+    df_raw = pd.DataFrame(
+        all_records,
+        columns=["Shipper", "No_Faktur", "Tgl_Faktur", "Total", "Tahun_Default"],
+        dtype=object,
+    )
 
     # Tahap 1: Penggabungan Data Mentah
     n1, u1 = len(df_raw), df_raw["Shipper"].dropna().astype(str).nunique()
@@ -401,12 +411,12 @@ def proses_data_mentah_ke_rfm_v2(file_bytes_list):
     n4, u4 = len(df4), df4["Shipper_Str"].nunique()
 
     # Tahap 5: Penyaringan Nilai Shipping Cost > 0
-    df4["Total_Clean"] = df4["Total"].apply(parse_nominal_rupiah)
+    df4["Total_Clean"] = [parse_nominal_rupiah(v) for v in df4["Total"]]
     df5 = df4[df4["Total_Clean"] > 0].copy()
     n5, u5 = len(df5), df5["Shipper_Str"].nunique()
 
     # Tahap 6: Standardisasi Nama Shipper & Deduplikasi
-    df5["Shipper_Clean"] = df5["Shipper_Str"].apply(standardize_shipper)
+    df5["Shipper_Clean"] = [standardize_shipper(s) for s in df5["Shipper_Str"]]
     df5["No_Faktur_Str"] = df5["No_Faktur"].astype(str).str.strip()
     df_clean = df5.drop_duplicates(subset=["Shipper_Clean", "No_Faktur_Str", "Tgl_Clean", "Total_Clean"]).copy()
     n6, u6 = len(df_clean), df_clean["Shipper_Clean"].nunique()
@@ -475,7 +485,6 @@ def format_rupiah_singkat(nilai):
     return f"Rp {nilai:,.0f}".replace(",", ".")
 
 def render_tabel_putih(df):
-    """Render DataFrame menjadi tabel HTML berlatar putih dengan teks hitam pekat."""
     html = df.to_html(index=False, classes="custom-table", border=0)
     st.markdown(f"<div style='overflow-x:auto;'>{html}</div>", unsafe_allow_html=True)
 
@@ -515,11 +524,10 @@ st.markdown("## Upload Data Transaksi")
 
 uploaded_files = st.file_uploader(
     "Pilih file Excel mentah atau CSV (dapat mengunggah 1 atau beberapa file sekaligus)",
-    type=["xlsx", "xls", "csv"],
+    type=["xlsx", "xlsm", "xls", "csv"],
     accept_multiple_files=True,
 )
 
-# JIKA BELUM ADA FILE YANG DIUNGGAH -> KOSONGKAN HALAMAN ANALISIS
 if not uploaded_files:
     st.markdown(
         """
@@ -535,11 +543,10 @@ if not uploaded_files:
     )
     st.stop()
 
-# JIKA FILE SUDAH DIUNGGAH -> JALANKAN PIPELINE LENGKAP
 try:
     with st.spinner("Sedang membersihkan data mentah, membentuk model RFM, dan mengelompokkan pelanggan..."):
         file_payload = [(f.name, f.getvalue()) for f in uploaded_files]
-        df_rfm, tabel_prep, meta = proses_data_mentah_ke_rfm_v2(file_payload)
+        df_rfm, tabel_prep, meta = proses_data_mentah_ke_rfm_v3(file_payload)
         nama_dataset = ", ".join([f.name for f in uploaded_files])
     st.markdown(
         f"<div style='background-color:#ECFDF5; border:1px solid #6EE7B7; border-radius:8px; padding:10px 14px; color:#000000; margin-top:8px;'>"
