@@ -206,7 +206,7 @@ st.markdown(
 )
 
 # ==============================================================================
-# FUNGSI PREPROCESSING DATA MENTAH -> RFM -> K-MEANS (k = 3)
+# FUNGSI PREPROCESSING DATA MENTAH (PYTHON MURNI) -> RFM -> K-MEANS (k = 3)
 # ==============================================================================
 BULAN_ID = {
     "jan": "01", "januari": "01",
@@ -230,30 +230,41 @@ SHIPPER_MAP = {
     "ECO PRIMA": "ECO PRIMA ENERGI",
 }
 
-def parse_tanggal_faktur(val, tahun_default=None):
-    if val is None or (isinstance(val, float) and np.isnan(val)):
-        return pd.NaT
-    if isinstance(val, (pd.Timestamp, np.datetime64, datetime)):
-        dt = pd.to_datetime(val, errors="coerce")
-    elif isinstance(val, (int, float, np.number)) and not isinstance(val, bool):
+def parse_tanggal_py(val, tahun_default=None):
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, float) and np.isnan(val):
+        return None
+
+    dt = None
+    if isinstance(val, datetime):
+        dt = val
+    elif isinstance(val, (pd.Timestamp, np.datetime64)):
+        ts = pd.to_datetime(val, errors="coerce")
+        dt = None if pd.isna(ts) else ts.to_pydatetime()
+    elif isinstance(val, (int, float, np.number)):
         num = float(val)
         if 40000 <= num <= 55000:
-            dt = pd.to_datetime(num, unit="D", origin="1899-12-30", errors="coerce")
+            ts = pd.to_datetime(num, unit="D", origin="1899-12-30", errors="coerce")
+            dt = None if pd.isna(ts) else ts.to_pydatetime()
         else:
-            dt = pd.to_datetime(str(int(num)), format="%Y%m%d", errors="coerce")
+            ts = pd.to_datetime(str(int(num)), format="%Y%m%d", errors="coerce")
+            dt = None if pd.isna(ts) else ts.to_pydatetime()
     else:
         s = str(val).strip().lower()
         if not s or s in ["nan", "nat", "none", "-"]:
-            return pd.NaT
+            return None
         if re.fullmatch(r"\d{5}(\.0+)?", s):
             num = float(s)
             if 40000 <= num <= 55000:
-                return pd.to_datetime(num, unit="D", origin="1899-12-30", errors="coerce")
+                ts = pd.to_datetime(num, unit="D", origin="1899-12-30", errors="coerce")
+                return None if pd.isna(ts) else ts.to_pydatetime()
         for k, v in BULAN_ID.items():
             s = re.sub(rf"\b{k}\b", v, s)
-        dt = pd.to_datetime(s, dayfirst=True, errors="coerce")
+        ts = pd.to_datetime(s, dayfirst=True, errors="coerce")
+        dt = None if pd.isna(ts) else ts.to_pydatetime()
 
-    if pd.notna(dt) and tahun_default is not None:
+    if dt is not None and tahun_default is not None:
         if dt.year < 2000 or dt.year > 2100:
             try:
                 dt = dt.replace(year=int(tahun_default))
@@ -261,16 +272,16 @@ def parse_tanggal_faktur(val, tahun_default=None):
                 pass
     return dt
 
-def parse_nominal_rupiah(val):
-    if val is None or (isinstance(val, float) and np.isnan(val)):
-        return np.nan
-    if isinstance(val, (int, float, np.number)) and not isinstance(val, bool):
-        return float(val)
+def parse_nominal_py(val):
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, (int, float, np.number)):
+        f = float(val)
+        return None if np.isnan(f) else f
     s = str(val).strip()
-    s = re.sub(r"(?i)rp\.?\s*", "", s)
-    s = s.replace(" ", "")
+    s = re.sub(r"(?i)rp\.?\s*", "", s).replace(" ", "")
     if not s or s.lower() in ["nan", "none", "-"]:
-        return np.nan
+        return None
     if "," in s and "." in s:
         if s.rfind(",") > s.rfind("."):
             s = s.replace(".", "").replace(",", ".")
@@ -282,18 +293,19 @@ def parse_nominal_rupiah(val):
         s = s.replace(",", "")
     else:
         s = s.replace(",", ".")
-    return pd.to_numeric(s, errors="coerce")
+    try:
+        f = float(s)
+        return None if np.isnan(f) else f
+    except ValueError:
+        return None
 
-def standardize_shipper(name):
-    if name is None or (isinstance(name, float) and np.isnan(name)):
-        return np.nan
+def standardize_shipper_py(name):
     s = str(name).upper().strip()
     s = re.sub(r"\(\s*MANUAL\s*\)", "", s)
     s = re.sub(r"\s+", " ", s).strip()
     return SHIPPER_MAP.get(s, s)
 
 def ekstrak_baris_mentah(sheet_rows, tahun_default=None):
-    """Membaca baris sel mentah secara langsung (tanpa array NumPy campuran) agar 100% bebas DType error."""
     hdr_idx = None
     for idx in range(min(25, len(sheet_rows))):
         row_vals = [str(x).strip().lower() if x is not None else "" for x in sheet_rows[idx]]
@@ -346,8 +358,8 @@ def ekstrak_baris_mentah(sheet_rows, tahun_default=None):
     return extracted
 
 @st.cache_data(show_spinner=False)
-def proses_data_mentah_ke_rfm_v3(file_bytes_list):
-    """Alur lengkap: Data Mentah -> Preprocessing 6 Tahap -> Model RFM -> Clustering K-Means."""
+def proses_data_mentah_ke_rfm_v4(file_bytes_list):
+    """Seluruh pembersihan dilakukan di Python murni sebelum DataFrame dibentuk agar bebas NumPy 2.0 DType error."""
     all_records = []
     total_sheets = 0
 
@@ -369,7 +381,6 @@ def proses_data_mentah_ke_rfm_v3(file_bytes_list):
                 all_records.extend(ekstrak_baris_mentah(sheet_rows, tahun_default))
             wb.close()
         else:
-            # Fallback untuk file .xls lama
             xls = pd.ExcelFile(io.BytesIO(fbytes))
             for sheet in xls.sheet_names:
                 total_sheets += 1
@@ -381,45 +392,74 @@ def proses_data_mentah_ke_rfm_v3(file_bytes_list):
             "Kolom wajib (Shipper, Tgl. Faktur, dan Total) tidak ditemukan pada file yang diunggah."
         )
 
-    df_raw = pd.DataFrame(
-        all_records,
-        columns=["Shipper", "No_Faktur", "Tgl_Faktur", "Total", "Tahun_Default"],
-        dtype=object,
-    )
-
     # Tahap 1: Penggabungan Data Mentah
-    n1, u1 = len(df_raw), df_raw["Shipper"].dropna().astype(str).nunique()
+    n1 = len(all_records)
+    u1 = len({str(r[0]).strip() for r in all_records if r[0] is not None and str(r[0]).strip() != ""})
 
     # Tahap 2: Penghapusan Baris Kosong & Rekapitulasi ('TOTAL')
-    df2 = df_raw.dropna(subset=["Shipper", "Total"]).copy()
-    df2["Shipper_Str"] = df2["Shipper"].astype(str).str.strip()
-    df2 = df2[df2["Shipper_Str"] != ""]
-    df2 = df2[~df2["Shipper_Str"].str.upper().str.contains(r"\bTOTAL\b|SHIPPER", na=False)]
-    n2, u2 = len(df2), df2["Shipper_Str"].nunique()
+    t2 = []
+    for r in all_records:
+        if r[0] is None or r[3] is None:
+            continue
+        s_str = str(r[0]).strip()
+        if not s_str or s_str.lower() in ["nan", "none"]:
+            continue
+        if re.search(r"\bTOTAL\b|SHIPPER", s_str.upper()):
+            continue
+        t2.append((s_str, r[1], r[2], r[3], r[4]))
+    n2 = len(t2)
+    u2 = len({r[0] for r in t2})
 
     # Tahap 3: Penghapusan Transaksi Batal ('BATAL')
-    mask_batal = (
-        df2["Shipper_Str"].str.upper().str.contains("BATAL", na=False)
-        | df2["No_Faktur"].astype(str).str.upper().str.contains("BATAL", na=False)
-    )
-    df3 = df2[~mask_batal].copy()
-    n3, u3 = len(df3), df3["Shipper_Str"].nunique()
+    t3 = [
+        r for r in t2
+        if "BATAL" not in r[0].upper() and "BATAL" not in str(r[1]).upper()
+    ]
+    n3 = len(t3)
+    u3 = len({r[0] for r in t3})
 
     # Tahap 4: Standardisasi & Koreksi Tanggal Faktur
-    df3["Tgl_Clean"] = [parse_tanggal_faktur(t, y) for t, y in zip(df3["Tgl_Faktur"], df3["Tahun_Default"])]
-    df4 = df3.dropna(subset=["Tgl_Clean"]).copy()
-    n4, u4 = len(df4), df4["Shipper_Str"].nunique()
+    t4 = []
+    for s_str, fak, tgl_raw, tot_raw, thn in t3:
+        dt = parse_tanggal_py(tgl_raw, thn)
+        if dt is not None:
+            t4.append((s_str, fak, dt, tot_raw))
+    n4 = len(t4)
+    u4 = len({r[0] for r in t4})
 
     # Tahap 5: Penyaringan Nilai Shipping Cost > 0
-    df4["Total_Clean"] = [parse_nominal_rupiah(v) for v in df4["Total"]]
-    df5 = df4[df4["Total_Clean"] > 0].copy()
-    n5, u5 = len(df5), df5["Shipper_Str"].nunique()
+    t5 = []
+    for s_str, fak, dt, tot_raw in t4:
+        nom = parse_nominal_py(tot_raw)
+        if nom is not None and nom > 0:
+            t5.append((s_str, fak, dt, nom))
+    n5 = len(t5)
+    u5 = len({r[0] for r in t5})
 
     # Tahap 6: Standardisasi Nama Shipper & Deduplikasi
-    df5["Shipper_Clean"] = [standardize_shipper(s) for s in df5["Shipper_Str"]]
-    df5["No_Faktur_Str"] = df5["No_Faktur"].astype(str).str.strip()
-    df_clean = df5.drop_duplicates(subset=["Shipper_Clean", "No_Faktur_Str", "Tgl_Clean", "Total_Clean"]).copy()
-    n6, u6 = len(df_clean), df_clean["Shipper_Clean"].nunique()
+    seen = set()
+    clean_rows = []
+    for s_str, fak, dt, nom in t5:
+        s_clean = standardize_shipper_py(s_str)
+        f_clean = str(fak).strip()
+        dedup_key = (s_clean, f_clean, dt.strftime("%Y-%m-%d"), round(nom, 2))
+        if dedup_key not in seen:
+            seen.add(dedup_key)
+            clean_rows.append((s_clean, f_clean, dt, nom))
+
+    n6 = len(clean_rows)
+    u6 = len({r[0] for r in clean_rows})
+
+    if n6 == 0:
+        raise ValueError("Tidak ada baris transaksi valid setelah proses pembersihan data.")
+
+    # Buat DataFrame dengan tipe kolom seragam (100% bebas mixed-dtype)
+    df_clean = pd.DataFrame({
+        "Shipper_Clean": pd.Series([r[0] for r in clean_rows], dtype="string"),
+        "No_Faktur_Str": pd.Series([r[1] for r in clean_rows], dtype="string"),
+        "Tgl_Clean": pd.to_datetime([r[2] for r in clean_rows]),
+        "Total_Clean": pd.Series([r[3] for r in clean_rows], dtype="float64"),
+    })
 
     tabel_prep = pd.DataFrame({
         "Tahap Preprocessing": [
@@ -436,22 +476,24 @@ def proses_data_mentah_ke_rfm_v3(file_bytes_list):
 
     # Pembentukan Model Variabel RFM (tanggal acuan = tanggal transaksi terakhir di dataset)
     tgl_acuan = df_clean["Tgl_Clean"].max()
-    df_rfm = df_clean.groupby("Shipper_Clean").agg(
-        Recency=("Tgl_Clean", lambda x: (tgl_acuan - x.max()).days),
+    df_rfm = df_clean.groupby("Shipper_Clean", as_index=False).agg(
+        Recency=("Tgl_Clean", lambda x: int((tgl_acuan - x.max()).days)),
         Frequency=("No_Faktur_Str", "count"),
         Monetary=("Total_Clean", "sum"),
-    ).reset_index()
+    )
 
     # Normalisasi Min-Max [0, 1]
     scaler = MinMaxScaler()
-    rfm_scaled = scaler.fit_transform(df_rfm[["Recency", "Frequency", "Monetary"]])
-    df_rfm[["R_norm", "F_norm", "M_norm"]] = rfm_scaled
+    rfm_scaled = scaler.fit_transform(df_rfm[["Recency", "Frequency", "Monetary"]].to_numpy(dtype=float))
+    df_rfm["R_norm"] = rfm_scaled[:, 0]
+    df_rfm["F_norm"] = rfm_scaled[:, 1]
+    df_rfm["M_norm"] = rfm_scaled[:, 2]
 
     # K-Means Clustering (k = 3)
     k_opt = min(3, len(df_rfm))
     km = KMeans(n_clusters=k_opt, init="k-means++", n_init=20, max_iter=300, random_state=42)
     df_rfm["Cluster_Raw"] = km.fit_predict(rfm_scaled)
-    sil_score = silhouette_score(rfm_scaled, df_rfm["Cluster_Raw"]) if len(df_rfm) > k_opt else 0.0
+    sil_score = float(silhouette_score(rfm_scaled, df_rfm["Cluster_Raw"])) if len(df_rfm) > k_opt else 0.0
 
     # Urutkan klaster otomatis berdasarkan rata-rata Recency terkecil -> terbesar
     order_k = df_rfm.groupby("Cluster_Raw")["Recency"].mean().sort_values(ascending=True).index.tolist()
@@ -468,10 +510,10 @@ def proses_data_mentah_ke_rfm_v3(file_bytes_list):
 
     meta = {
         "total_sheets": total_sheets,
-        "total_transaksi_valid": len(df_clean),
-        "total_shipper": len(df_rfm),
-        "total_monetary": df_clean["Total_Clean"].sum(),
-        "jumlah_segmen": k_opt,
+        "total_transaksi_valid": int(len(df_clean)),
+        "total_shipper": int(len(df_rfm)),
+        "total_monetary": float(df_clean["Total_Clean"].sum()),
+        "jumlah_segmen": int(k_opt),
         "tgl_acuan": tgl_acuan.strftime("%d-%m-%Y"),
         "silhouette": sil_score,
     }
@@ -546,7 +588,7 @@ if not uploaded_files:
 try:
     with st.spinner("Sedang membersihkan data mentah, membentuk model RFM, dan mengelompokkan pelanggan..."):
         file_payload = [(f.name, f.getvalue()) for f in uploaded_files]
-        df_rfm, tabel_prep, meta = proses_data_mentah_ke_rfm_v3(file_payload)
+        df_rfm, tabel_prep, meta = proses_data_mentah_ke_rfm_v4(file_payload)
         nama_dataset = ", ".join([f.name for f in uploaded_files])
     st.markdown(
         f"<div style='background-color:#ECFDF5; border:1px solid #6EE7B7; border-radius:8px; padding:10px 14px; color:#000000; margin-top:8px;'>"
@@ -555,12 +597,7 @@ try:
         unsafe_allow_html=True,
     )
 except Exception as e:
-    st.markdown(
-        f"<div style='background-color:#FEF2F2; border:1px solid #FCA5A5; border-radius:8px; padding:12px 16px; color:#000000; margin-top:8px;'>"
-        f"<b>Gagal memproses file mentah:</b> {e}"
-        f"</div>",
-        unsafe_allow_html=True,
-    )
+    st.error(f"Gagal memproses file mentah: {e}")
     st.stop()
 
 st.markdown(
@@ -867,15 +904,3 @@ elif menu == "Customer Treatment":
     st.markdown(
         f"""
         <div class="treatment-card" style="border-left-color: #10B981;">
-            <h4>Cluster 3 — Pelanggan Pasif / Berisiko ({j3} Shipper • {p3:.2f}% Pendapatan)</h4>
-            <p><b>Contoh Akun Historis Tinggi:</b> {top3}</p>
-            <p><b>Fokus Utama:</b> Mengajak pelanggan lama kembali bertransaksi dengan cara yang hemat biaya.</p>
-            <ul>
-                <li>Mengirimkan penawaran harga promo melalui WhatsApp atau email resmi dengan memanfaatkan rute balik truk yang sedang kosong di koridor Surabaya–Sidoarjo–Gresik–Mojokerto–Pasuruan.</li>
-                <li>Menghubungi 10 hingga 15 mantan pelanggan dengan nilai transaksi historis tertinggi untuk menanyakan kendala harga, jadwal armada, atau kebutuhan musiman.</li>
-                <li>Membatasi kunjungan lapangan tim sales hanya kepada pelanggan yang merespons penawaran promo atau meminta penawaran harga.</li>
-            </ul>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
