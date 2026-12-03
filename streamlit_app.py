@@ -359,7 +359,6 @@ def ekstrak_baris_mentah(sheet_rows, tahun_default=None):
 
 @st.cache_data(show_spinner=False)
 def proses_data_mentah_ke_rfm_v4(file_bytes_list):
-    """Seluruh pembersihan dilakukan di Python murni sebelum DataFrame dibentuk agar bebas NumPy 2.0 DType error."""
     all_records = []
     total_sheets = 0
 
@@ -453,7 +452,6 @@ def proses_data_mentah_ke_rfm_v4(file_bytes_list):
     if n6 == 0:
         raise ValueError("Tidak ada baris transaksi valid setelah proses pembersihan data.")
 
-    # Buat DataFrame dengan tipe kolom seragam (100% bebas mixed-dtype)
     df_clean = pd.DataFrame({
         "Shipper_Clean": pd.Series([r[0] for r in clean_rows], dtype="string"),
         "No_Faktur_Str": pd.Series([r[1] for r in clean_rows], dtype="string"),
@@ -474,7 +472,7 @@ def proses_data_mentah_ke_rfm_v4(file_bytes_list):
         "Shipper Unik": [u1, u2, u3, u4, u5, u6],
     })
 
-    # Pembentukan Model Variabel RFM (tanggal acuan = tanggal transaksi terakhir di dataset)
+    # Pembentukan Model Variabel RFM
     tgl_acuan = df_clean["Tgl_Clean"].max()
     df_rfm = df_clean.groupby("Shipper_Clean", as_index=False).agg(
         Recency=("Tgl_Clean", lambda x: int((tgl_acuan - x.max()).days)),
@@ -904,3 +902,15 @@ elif menu == "Customer Treatment":
     st.markdown(
         f"""
         <div class="treatment-card" style="border-left-color: #10B981;">
+            <h4>Cluster 3 — Pelanggan Pasif / Berisiko ({j3} Shipper • {p3:.2f}% Pendapatan)</h4>
+            <p><b>Contoh Akun Historis Tinggi:</b> {top3}</p>
+            <p><b>Fokus Utama:</b> Mengajak pelanggan lama kembali bertransaksi dengan cara yang hemat biaya.</p>
+            <ul>
+                <li>Mengirimkan penawaran harga promo melalui WhatsApp atau email resmi dengan memanfaatkan rute balik truk yang sedang kosong di koridor Surabaya–Sidoarjo–Gresik–Mojokerto–Pasuruan.</li>
+                <li>Menghubungi 10 hingga 15 mantan pelanggan dengan nilai transaksi historis tertinggi untuk menanyakan kendala harga, jadwal armada, atau kebutuhan musiman.</li>
+                <li>Membatasi kunjungan lapangan tim sales hanya kepada pelanggan yang merespons penawaran promo atau meminta penawaran harga.</li>
+            </ul>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
