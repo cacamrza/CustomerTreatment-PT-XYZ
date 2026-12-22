@@ -680,11 +680,11 @@ def bersihkan_data_mentah_v7(file_bytes_list):
     for s_str, fak, dt, nom in t5:
         s_clean = standardize_shipper_py(s_str)
         f_clean = str(fak).strip()
-        dedup_key = (s_clean, f_clean, dt.strftime("%Y-%m-%d"), round(nom, 2))
+        dedup_key = (s_clean, f_clean, dt.strftime("%Y-%m-%d"), nom)
         if dedup_key not in seen:
             seen.add(dedup_key)
             clean_rows.append((s_clean, f_clean, dt, nom))
-
+            
     n6 = len(clean_rows)
     u6 = len({r[0] for r in clean_rows})
 
