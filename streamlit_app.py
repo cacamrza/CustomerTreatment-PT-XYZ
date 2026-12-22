@@ -642,7 +642,7 @@ def bersihkan_data_mentah_v7(file_bytes_list):
         s_str = str(r[0]).strip()
         if not s_str or s_str.lower() in ["nan", "none"]:
             continue
-        if re.search(r"\bTOTAL\b|SHIPPER", s_str.upper()):
+        if s_str.upper() in ["TOTAL", "GRAND TOTAL", "SUBTOTAL", "SHIPPER"]:
             continue
         t2.append((s_str, r[1], r[2], r[3], r[4]))
     n2 = len(t2)
