@@ -507,7 +507,7 @@ def parse_tanggal_py(val, tahun_default=None):
                 ts = pd.to_datetime(num, unit="D", origin="1899-12-30", errors="coerce")
                 return None if pd.isna(ts) else ts.to_pydatetime()
         for k, v in BULAN_ID.items():
-            s = re.sub(rf"{k}", v, s)
+            s = re.sub(rf"\b{k}\b", v, s)
         ts = pd.to_datetime(s, dayfirst=True, errors="coerce")
         dt = None if pd.isna(ts) else ts.to_pydatetime()
 
@@ -642,7 +642,7 @@ def bersihkan_data_mentah_v7(file_bytes_list):
         s_str = str(r[0]).strip()
         if not s_str or s_str.lower() in ["nan", "none"]:
             continue
-        if re.search(r"TOTAL|SHIPPER", s_str.upper()):
+        if re.search(r"\bTOTAL\b|SHIPPER", s_str.upper()):
             continue
         t2.append((s_str, r[1], r[2], r[3], r[4]))
     n2 = len(t2)
