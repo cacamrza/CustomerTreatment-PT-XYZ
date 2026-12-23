@@ -556,7 +556,7 @@ def ekstrak_baris_mentah(sheet_rows, tahun_default=None):
     for idx in range(min(25, len(sheet_rows))):
         row_vals = [str(x).strip().lower() if x is not None else "" for x in sheet_rows[idx]]
         has_shipper = any("shipper" in v or "pelanggan" in v or "customer" in v for v in row_vals)
-        has_total = any(v == "total" or "shipping" in v for v in row_vals)
+        has_total = any(v == "total" for v in row_vals)
         if has_shipper and has_total:
             hdr_idx = idx
             break
@@ -573,16 +573,11 @@ def ekstrak_baris_mentah(sheet_rows, tahun_default=None):
         idx_tgl = next((i for i, cl in enumerate(headers) if "tgl" in cl or "tanggal" in cl), None)
 
     idx_total = next((i for i, cl in enumerate(headers) if cl == "total"), None)
-    if idx_total is None:
-        idx_total = next(
-            (i for i, cl in enumerate(headers) if ("shipping" in cl or "tagihan" in cl) and "tgl" not in cl and "tanggal" not in cl),
-            None,
-        )
 
-    if idx_shipper is None or idx_tgl is None or idx_total is None:
-        return []
+    if idx_shipper is None or idx_faktur is None or idx_tgl is None or idx_total is None:
+    return []
 
-    min_len = max(idx_shipper, idx_tgl, idx_total) + 1
+    min_len = max(idx_shipper, idx_faktur, idx_tgl, idx_total) + 1
     extracted = []
     for k, r in enumerate(sheet_rows[hdr_idx + 1:]):
         if r is None or len(r) < min_len:
@@ -641,7 +636,7 @@ def bersihkan_data_mentah_v7(file_bytes_list):
         s_str = str(r[0]).strip()
         if not s_str or s_str.lower() in ["nan", "none"]:
             continue
-        if s_str.upper() in ["TOTAL", "GRAND TOTAL", "SUBTOTAL", "SHIPPER"]:
+        if re.search(r"\bTOTAL\b|SHIPPER", s_str.upper()):
             continue
         t2.append((s_str, r[1], r[2], r[3], r[4]))
     n2 = len(t2)
