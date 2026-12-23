@@ -511,7 +511,7 @@ def parse_tanggal_py(val, tahun_default=None):
         dt = None if pd.isna(ts) else ts.to_pydatetime()
 
     if dt is not None and tahun_default is not None:
-        if dt.year < 2000 or dt.year > 2100:
+        if dt.year not in [2023, 2024, 2025]:
             try:
                 dt = dt.replace(year=int(tahun_default))
             except ValueError:
@@ -575,7 +575,7 @@ def ekstrak_baris_mentah(sheet_rows, tahun_default=None):
     idx_total = next((i for i, cl in enumerate(headers) if cl == "total"), None)
 
     if idx_shipper is None or idx_faktur is None or idx_tgl is None or idx_total is None:
-    return []
+        return []
 
     min_len = max(idx_shipper, idx_faktur, idx_tgl, idx_total) + 1
     extracted = []
@@ -621,7 +621,7 @@ def bersihkan_data_mentah_v7(file_bytes_list):
 
     if not all_records:
         raise ValueError(
-            "Kolom wajib (Shipper, Tgl. Faktur, dan Total) tidak ditemukan pada file yang diunggah."
+            "Kolom wajib (Shipper, No. Faktur, Tgl. Faktur, dan Total) tidak ditemukan pada file yang diunggah."
         )
 
     # Tahap 1: Penggabungan Data Mentah
@@ -674,11 +674,12 @@ def bersihkan_data_mentah_v7(file_bytes_list):
     for s_str, fak, dt, nom in t5:
         s_clean = standardize_shipper_py(s_str)
         f_clean = str(fak).strip()
-        dedup_key = (s_clean, f_clean, dt.strftime("%Y-%m-%d"), nom)
+        dt_norm = pd.Timestamp(dt).normalize()
+        dedup_key = (s_clean, f_clean, dt_norm.strftime("%Y-%m-%d"), nom)
         if dedup_key not in seen:
             seen.add(dedup_key)
-            clean_rows.append((s_clean, f_clean, dt, nom))
-            
+            clean_rows.append((s_clean, f_clean, dt_norm, nom))
+
     n6 = len(clean_rows)
     u6 = len({r[0] for r in clean_rows})
 
@@ -708,7 +709,7 @@ def bersihkan_data_mentah_v7(file_bytes_list):
     return df_clean, tabel_prep, total_sheets
 
 @st.cache_data(show_spinner=False)
-def hitung_rfm_dan_clustering_v8(df_clean, tgl_acuan_date, total_sheets, mode_k="Otomatis (Silhouette Terbaik)", k_manual=3):
+def hitung_rfm_dan_clustering_v8(df_clean, tgl_acuan_date, total_sheets, mode_k="Atur Jumlah Cluster Manual", k_manual=3):
     tgl_acuan_ts = pd.Timestamp(tgl_acuan_date)
 
     df_rfm = df_clean.groupby("Shipper_Clean", as_index=False).agg(
@@ -896,7 +897,7 @@ except Exception as e:
 st.markdown('<div class="control-panel">', unsafe_allow_html=True)
 col_tgl1, col_k, col_tgl2 = st.columns([1.05, 1.15, 2.1])
 with col_tgl1:
-    default_tgl_acuan = df_clean["Tgl_Clean"].max().date()
+    default_tgl_acuan = date(2025, 12, 31)
     tgl_acuan_input = st.date_input(
         "Tanggal Acuan RFM:",
         value=default_tgl_acuan,
@@ -907,8 +908,8 @@ with col_tgl1:
 with col_k:
     mode_k = st.selectbox(
         "Penentuan Jumlah Cluster:",
-        ["Otomatis (Silhouette Terbaik)", "Atur Jumlah Cluster Manual"],
-        help="Secara default sistem mencari jumlah cluster terbaik berdasarkan nilai Silhouette Score tertinggi (2–6 cluster), atau Anda dapat mengaturnya secara manual.",
+        ["Atur Jumlah Cluster Manual", "Otomatis (Silhouette Terbaik)"],
+        help="Secara default menggunakan k=3 sesuai hasil analisis Google Colab, atau Anda dapat beralih ke mode Otomatis.",
     )
     k_manual = 3
     if mode_k == "Atur Jumlah Cluster Manual":
